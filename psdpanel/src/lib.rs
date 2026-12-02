@@ -196,6 +196,10 @@ pub struct Ds3231 {
     /// simulierter Zeit statt mit der Rechnerzeit (reproduzierbar)
     start: Option<i64>,
     pub sim_ms: f64,
+    /// PSD_RTC_OSF_MS: bis zu dieser simulierten Zeit (ms) meldet das
+    /// Statusregister OSF (Uhr ungueltig), wie ein Ersatz, der erst
+    /// per NTP gestellt wird
+    osf_until: f64,
 }
 
 fn bcd(v: u32) -> u8 { (((v / 10) << 4) | (v % 10)) as u8 }
@@ -277,6 +281,7 @@ pub fn new_panel() -> Panel {
         rtc: Ds3231 {
             offset: 0, regs, sim_ms: 0.0,
             start: std::env::var("PSD_RTC_START").ok().and_then(|v| v.parse().ok()),
+            osf_until: std::env::var("PSD_RTC_OSF_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0),
         },
         keys: 0,
         leds: 0,
@@ -481,6 +486,8 @@ impl I2cDev {
                     self.tbuf.unwrap_or_else(|| s.rtc.time_regs())[r]
                 } else if r == 0x11 {
                     21     // 21 Grad
+                } else if r == 0x0f && s.rtc.sim_ms < s.rtc.osf_until {
+                    s.rtc.regs[r] | 0x80
                 } else if r < 0x13 {
                     s.rtc.regs[r]
                 } else {
