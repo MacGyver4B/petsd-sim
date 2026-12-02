@@ -1,14 +1,14 @@
 # Simulating petSD+ and petSD2 with a PET in VICE
 
-This directory lets you run the drive firmware on your PC, connected to a
+This repository lets you run the drive firmware on your PC, connected to a
 simulated PET (xpet from VICE) over a simulated IEEE-488 bus, with the
 front panel (20×4 LCD, PREV/NEXT/SELECT buttons, BUSY and DIRTY LEDs) in
 your web browser:
 
 | Drive | Firmware | Simulator |
 | --- | --- | --- |
-| petSD+ (original, ATmega1284P) | any NODISKEMU `.elf` for the petSD+, unchanged | `petsdsim` (simavr, cycle-exact at 16 MHz, 8 MHz in IEC mode, as on the board) |
-| petSD2 (RP2350 / Pico 2 on the DIP40 adapter) | `firmware/petsd2-dip40-emu.bin` (prebuilt) | `psd2sim` (picoem) |
+| petSD+ (original, ATmega1284P) | `firmware/NODISKEMU-petSD+.elf` (prebuilt, PETSD2A) or any NODISKEMU `.elf` for the petSD+, unchanged | `petsdsim` (simavr, cycle-exact at 16 MHz, 8 MHz in IEC mode, as on the board) |
+| petSD2 (RP2350 / Pico 2 on the DIP40 adapter) | `firmware/petsd2-dip40-emu.bin` (prebuilt, PETSD2P) | `psd2sim` (picoem) |
 
 Both use the same front-panel model (`psdpanel`: HD44780 LCD, ATtiny25 for
 contrast/brightness, DS3231 clock, button ladder), so the two firmwares can
@@ -18,9 +18,10 @@ D64/D80/D81/D82 images on it work as on the real card.
 ## Quick start
 
 ```
-python3 sim/petsd-sim.py --new-sd mycard.img                  # empty 64 MB card
-python3 sim/petsd-sim.py --avr NODISKEMU.elf --sd mycard.img  # original petSD+
-python3 sim/petsd-sim.py --pico --sd mycard.img               # petSD2
+python3 petsd-sim.py --new-sd mycard.img                  # empty 64 MB card
+python3 petsd-sim.py --avr --sd mycard.img                # petSD+ (firmware/)
+python3 petsd-sim.py --avr NODISKEMU.elf --sd mycard.img  # petSD+, own build
+python3 petsd-sim.py --pico --sd mycard.img               # petSD2
 ```
 
 The PET window opens, the panel at <http://localhost:8488/> (also opened
@@ -107,16 +108,20 @@ You need: Python 3, Rust (`rustup`), a C compiler, for the petSD+ the AVR
 toolchain (simavr is built from the bundled sources and needs the avr-libc
 headers), and for the PET the VICE
 fork **VICE-LRE-SIMLINK** (<https://github.com/MacGyver4B/VICE-LRE-SIMLINK>,
-branch `simlink`), which adds the `-ieeesimlink` bus. Clone it next to the
-simulators so the build finds `simlink.c` and `xpet`:
+branch `simlink`), which adds the `-ieeesimlink` bus. Clone it into this
+repository so the build finds `simlink.c` and `xpet`. The firmware sources
+(NODISKEMU-pico) are only needed to build your own firmware or `ximgtest`:
 
 ```
-git clone --recursive https://github.com/MacGyver4B/NODISKEMU-pico.git
-cd NODISKEMU-pico/sim
+git clone --recursive https://github.com/MacGyver4B/petsd-sim.git
+cd petsd-sim
 git clone -b simlink https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git vice-lre-simlink
+git clone -b petsd2-1.3 https://github.com/MacGyver4B/NODISKEMU-pico.git   # optional
 ```
 
-(Cloned without `--recursive`? `git submodule update --init sim/simavr`.)
+(Cloned without `--recursive`? `git submodule update --init simavr`.)
+Both clones are ignored by git; other places can be given with
+`SIMLINK_DIR=...` (make) and `NDE=...` (scripts, ximgtest).
 
 Build xpet in `vice-lre-simlink/vice` as described in its README (the
 launcher finds `vice/src/xpet` there; an installed xpet from this fork in
@@ -130,7 +135,7 @@ also needs `libevdev-dev`. Then:
 (cd petsdsim && make)                      # petSD+ simulator, builds simavr 1.8 first
 ```
 
-petsdsim uses simavr 1.8 from the submodule `sim/simavr`. To build it you
+petsdsim uses simavr 1.8 from the submodule `simavr`. To build it you
 need the AVR toolchain and libelf: Debian/Ubuntu/Raspberry Pi OS
 `apt install gcc-avr avr-libc libelf-dev`; macOS `brew tap osx-cross/avr &&
 brew install avr-gcc libelf`. `make SIMAVR=system` uses the simavr of your
@@ -158,9 +163,11 @@ py petsd-sim.py --pico --sd card.img      petSD2 (firmware included)
 To build it yourself: MSYS2 shell UCRT64 with the packages listed in the
 workflow file, then the same `make CC=gcc` / `cargo build --release` steps.
 
-The petSD2 firmware is prebuilt in `firmware/`. To build it yourself you need
-the Pico SDK: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
--DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`.
+Both firmwares are prebuilt in `firmware/` (NODISKEMU-pico, branch
+`petsd2-1.3`). To build the petSD2 firmware yourself you need the Pico SDK;
+in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
+-DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
+pico/build-emu/petsd2.bin`.
 
 To test your own NODISKEMU changes on the petSD+, build the firmware as
 usual (`make CONFIG=configs/config-petSD+`) and pass the `.elf` with `--avr`.
@@ -221,7 +228,8 @@ first 7 s (boot) and while ATN is low are normal.
   drive by that time. Much more than the default breaks the ATN handshake
   (`-l 20` gives `?DEVICE NOT PRESENT`).
 - IEEE-488 only: the petSD+ IEC port (J4) is not simulated. The petSD2's
-  IEC host (relay to serial drives) is, see `../README-petSD2.md`.
+  IEC host (relay to serial drives) is, see `README-petSD2.md` in
+  NODISKEMU-pico.
 - The card is always inserted and not write-protected.
 - The ATtiny25 is modelled by function (contrast, brightness, IEC enable),
   the page shows contrast/brightness only approximately.

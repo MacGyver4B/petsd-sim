@@ -1,0 +1,165 @@
+name: sim - Windows build
+
+# Simulation fuer Windows ohne WSL: petsdsim.exe (petSD+, simavr 1.8),
+# psd2sim.exe (petSD2, picoem), dazu die petSD+-Firmware (AVR) und das
+# Startskript. xpet kommt aus VICE-LRE-SIMLINK ("simlink - Windows GTK3 build").
+# Nur von Hand starten.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Windows x64 (MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - run: git config --global core.autocrlf input
+        shell: bash
+
+      - uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: simavr-Quellen (Submodule)
+        shell: bash
+        run: git submodule update --init simavr
+
+      - name: Firmware-Quellen aus NODISKEMU-pico
+        uses: actions/checkout@v6
+        with:
+          repository: MacGyver4B/NODISKEMU-pico
+          ref: petsd2-1.3
+          path: NODISKEMU-pico
+
+      - name: simlink aus VICE-LRE-SIMLINK
+        uses: actions/checkout@v6
+        with:
+          repository: MacGyver4B/VICE-LRE-SIMLINK
+          ref: simlink
+          path: vice-lre-simlink
+          sparse-checkout: vice/src/simlink
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            zip
+            perl
+            gawk
+            git
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-libelf
+            mingw-w64-ucrt-x86_64-avr-gcc
+            mingw-w64-ucrt-x86_64-avr-binutils
+            mingw-w64-ucrt-x86_64-avr-libc
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - name: Werkzeuge
+        run: |
+          gcc --version | head -1
+          avr-gcc --version | head -1
+          cargo --version
+          pkg-config --cflags --libs libelf || echo "libelf: kein pkg-config-Eintrag"
+          echo "SL=$(cygpath -m "$GITHUB_WORKSPACE/vice-lre-simlink/vice/src/simlink")" >> $GITHUB_ENV
+
+      - name: simavr 1.8
+        run: |
+          # simavr baut mit -Werror; GCC-Warnungen in simavr-Quellen nicht als Fehler werten
+          CFLAGS="-Wno-error=array-bounds -Wno-error=stringop-overflow -Wno-error=stringop-truncation -Wno-error=format-truncation -Wno-error=dangling-pointer -Wno-error=use-after-free" \
+            make -j1 -C simavr/simavr CC=gcc AVR_ROOT=/ucrt64/avr libsimavr
+          # ohne libelf laedt simavr keine ELF-Dateien; das zeigt der Probelauf
+          ls -l simavr/simavr/obj-*/libsimavr.a
+
+      - name: psdpanel (Bedienfeld)
+        run: |
+          cd psdpanel
+          cargo build --release
+          cargo rustc --release --lib --crate-type staticlib -- --print native-static-libs 2>&1 | grep -i native || true
+
+      - name: petsdsim
+        run: |
+          cd petsdsim
+          make CC=gcc SIMLINK_DIR="$SL"
+          ldd petsdsim.exe | grep -vi windows || true
+
+      - name: psd2sim
+        run: |
+          cd psd2sim
+          SIMLINK_DIR="$SL" cargo build --release
+          ldd target/release/psd2sim.exe | grep -vi windows || true
+
+      - name: petSD+-Firmware (AVR)
+        run: |
+          make -C NODISKEMU-pico CONFIG=configs/config-petSD+
+          ls -l NODISKEMU-pico/obj-m1284p-petSD+/NODISKEMU.elf NODISKEMU-pico/obj-m1284p-petSD+/NODISKEMU.bin NODISKEMU-pico/obj-m1284p-petSD+/NODISKEMU.hex
+
+      - name: Probelauf petSD+ (Statusbild auf dem LCD)
+        run: |
+          gzip -dc sd-empty.img.gz > card.img
+          PSD2_LCDDUMP=1 PSD_RTC_START=1795370400 \
+            petsdsim/petsdsim.exe -p -t 9000 NODISKEMU-pico/obj-m1284p-petSD+/NODISKEMU.elf card.img - 2> avr.log || true
+          tail -n 20 avr.log
+          grep -q "PETSD2A" avr.log
+
+      - name: Probelauf petSD2 (Statusbild auf dem LCD)
+        run: |
+          gzip -dc sd-empty.img.gz > card2.img
+          PSD2_LCDDUMP=1 PSD_RTC_START=1795370400 PSD2_SOLO=9000 \
+            psd2sim/target/release/psd2sim.exe -b dip40 -s card2.img firmware/petsd2-dip40-emu.bin x 2> pico.log || true
+          tail -n 20 pico.log
+          grep -q "PETSD2P" pico.log
+
+      - name: Paket
+        run: |
+          P=petsd-sim-windows
+          mkdir -p $P/firmware $P/examples
+          cp petsd-sim.py sd-empty.img.gz README.md $P/
+          cp petsdsim/petsdsim.exe psd2sim/target/release/psd2sim.exe $P/
+          cp firmware/petsd2-dip40-emu.bin $P/firmware/
+          # petSD2 (DIP40) fuer die echte Hardware: per BOOTSEL auf den Pico 2
+          # ziehen; wird lokal gebaut und liegt fertig im Repo
+          cp firmware/petsd2-dip40.uf2 $P/firmware/
+          cp NODISKEMU-pico/obj-m1284p-petSD+/NODISKEMU.elf "$P/firmware/NODISKEMU-petSD+.elf"
+          # fuer die echte Hardware: .bin fuer den SD-Bootloader (mit CRC und
+          # Geraetekennung), .hex fuer einen Programmer (ISP)
+          cp NODISKEMU-pico/obj-m1284p-petSD+/NODISKEMU.bin "$P/firmware/NODISKEMU-petSD+.bin"
+          cp NODISKEMU-pico/obj-m1284p-petSD+/NODISKEMU.hex "$P/firmware/NODISKEMU-petSD+.hex"
+          cp petsdsim/examples/*.vcd $P/examples/
+          # DLLs, die nicht von Windows selbst kommen, mitgeben
+          for f in $P/*.exe; do
+            ldd "$f" | awk '/ucrt64/ {print $3}' | xargs -r -I{} cp -n {} $P/
+          done
+          cat > $P/LIESMICH.txt <<'EOF'
+          petSD+ / petSD2 simulation for Windows (built by GitHub Actions)
+
+          Needs: Python 3 for Windows, and xpet with simlink from
+          VICE-LRE-SIMLINK (workflow "simlink - Windows GTK3 build").
+          Unpack the VICE zip from that build next to this file (the folder
+          GTK3VICE-... with bin\xpet.exe is found automatically), or pass
+          --xpet path\to\xpet.exe.
+
+            py petsd-sim.py --new-sd card.img
+            py petsd-sim.py --avr  --sd card.img     petSD+ (included firmware)
+            py petsd-sim.py --pico --sd card.img     petSD2 (included firmware)
+
+          Real petSD+ hardware: firmware\NODISKEMU-petSD+.bin on the SD
+          card for the bootloader, or firmware\NODISKEMU-petSD+.hex for an
+          ISP programmer. Same firmware as the simulation uses.
+          Real petSD2 (DIP40): hold BOOTSEL on the Pico 2, plug it in, copy
+          firmware\petsd2-dip40.uf2 to the drive that appears. Same source
+          as the simulated petSD2 firmware (petsd2-dip40-emu.bin).
+
+          Details: README.md
+          EOF
+          ls -l $P
+          echo "PKG=$P" >> $GITHUB_ENV
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: petsd-sim-windows
+          path: ${{ env.PKG }}

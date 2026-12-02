@@ -1,5 +1,6 @@
 # lokale Klone und Build-Ausgaben
 vice-lre-simlink
+NODISKEMU-pico
 psd2sim/target/
 __pycache__/
 # EEPROM-Dateien der Simulation

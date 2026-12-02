@@ -429,7 +429,7 @@ def start(a, card, eep):
         emu = a.petsdsim or find('petsdsim', 'PETSDSIM', [os.path.join(HERE, 'petsdsim', 'petsdsim'),
                                                           os.path.join(HERE, 'petsdsim')])
         if not emu:
-            sys.exit('petsdsim not found (cd sim/petsdsim && make; Windows: see README)')
+            sys.exit('petsdsim not found (cd petsdsim && make; Windows: see README)')
         cmd = [emu, '-w', str(a.port), '-e', eep]
         if a.vcd:
             os.makedirs(a.vcd, exist_ok=True)
@@ -443,7 +443,7 @@ def start(a, card, eep):
         emu = a.psd2sim or find('psd2sim', 'PSD2SIM', [os.path.join(HERE, 'psd2sim', 'target', 'release', 'psd2sim'),
                                                         os.path.join(HERE, 'psd2sim')])
         if not emu:
-            sys.exit('psd2sim not found (cd sim/psd2sim && cargo build --release)')
+            sys.exit('psd2sim not found (cd psd2sim && cargo build --release)')
         os.environ['PSD_EEPROM'] = '24c32'          # EEPROM on the adapter pad
         os.environ['PSD_EEPROM_FILE'] = eep
         if a.vcd:
