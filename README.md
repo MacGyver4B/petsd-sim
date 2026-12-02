@@ -86,6 +86,21 @@ The image is a normal FAT16 disk with one partition starting at 1 MB:
 
 An image of a real card (`dd`, Win32 Disk Imager) works as well.
 
+## Test programs on the PET
+
+- **The error channel needs a program.** `INPUT#` and `GET#` are not allowed in
+  direct mode (`?ILLEGAL DIRECT`), so every read of channel 15 goes into a
+  program with line numbers (`10 OPEN15,11,15:INPUT#15,A,B$:PRINTA;B$`), put on
+  the card with petcat and started with `LOAD"...",11` and `RUN`.
+- The version message (73) only stands after power-on or a reset; after any
+  other command the channel says `00, OK`. Send `UI` first:
+  `10 OPEN15,11,15,"UI":INPUT#15,A,B$:PRINTA;B$`.
+- The drive needs about 6 s (5 s start screen) before it answers: start the
+  key buffer with `FORI=1TO9000:NEXT`.
+- On the 8032 the screen is in lower case mode: type in lower case.
+- `-screenexit` ends the simulation right after the `#end` status line; print
+  files are written to the card 2 s after the last byte, so wait before it.
+
 ## Building
 
 You need: Python 3, Rust (`rustup`), a C compiler, for the petSD+ the AVR
