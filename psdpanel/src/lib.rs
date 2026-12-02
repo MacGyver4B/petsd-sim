@@ -138,10 +138,34 @@ impl Lcd {
         t
     }
 
+    /// Eigenes Zeichen (CGRAM) als Unicode, wenn das Muster bekannt ist:
+    /// Tilde, Kaestchen, kleine Formatziffern, PETSCII-Zeichen des
+    /// Dateibrowsers; sonst ein Raster
+    fn cg_char(&self, c: u8) -> char {
+        let g = &self.cgram[(c as usize & 7) * 8..][..8];
+        const KNOWN: [([u8; 8], char); 14] = [
+            ([0x00, 0x00, 0x08, 0x15, 0x02, 0x00, 0x00, 0x00], '~'),
+            ([0x1f; 8], '\u{2588}'),
+            ([0, 0x04, 0x0a, 0x0a, 0x0a, 0x04, 0, 0], '\u{2080}'),
+            ([0, 0x04, 0x04, 0x04, 0x04, 0x04, 0, 0], '\u{2081}'),
+            ([0, 0x0c, 0x02, 0x06, 0x08, 0x0e, 0, 0], '\u{2082}'),
+            ([0, 0x0a, 0x0a, 0x0e, 0x02, 0x02, 0, 0], '\u{2084}'),
+            ([0, 0x0e, 0x02, 0x04, 0x04, 0x04, 0, 0], '\u{2087}'),
+            ([0, 0x0c, 0x0a, 0x0c, 0x08, 0x08, 0, 0], '\u{209a}'),
+            ([0, 0x0e, 0x08, 0x0e, 0x08, 0x08, 0, 0], '\u{1da0}'),
+            ([0x00, 0x10, 0x08, 0x04, 0x02, 0x01, 0x00, 0x00], '\\'),
+            ([0x04, 0x0e, 0x15, 0x04, 0x04, 0x04, 0x04, 0x00], '\u{2191}'),
+            ([0x00, 0x04, 0x08, 0x1f, 0x08, 0x04, 0x00, 0x00], '\u{2190}'),
+            ([0x00, 0x1f, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x00], '\u{3c0}'),
+            ([0x15, 0x0a, 0x15, 0x0a, 0x15, 0x0a, 0x15, 0x00], '\u{2592}'),
+        ];
+        KNOWN.iter().find(|(p, _)| p == g).map(|(_, ch)| *ch).unwrap_or('\u{2591}')
+    }
+
     pub fn text(&self) -> String {
         (0..4).map(|y| {
             self.line(y).iter().map(|&c| match c {
-                0..=15 => '\u{2592}',
+                0..=15 => self.cg_char(c),
                 // A00: Yen statt Backslash, Pfeile statt Tilde/DEL, oben Katakana
                 0x5c if !self.a02 => '\u{a5}',
                 0x7e if !self.a02 => '\u{2192}',
