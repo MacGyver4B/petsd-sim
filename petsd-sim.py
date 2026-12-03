@@ -420,7 +420,7 @@ def start(a, card, eep):
 
     # VICE-Windows-Build: Ordner vice\ oder so, wie er aus dem Zip kommt (GTK3VICE-...)
     vice_dirs = [os.path.join(HERE, 'vice')] + sorted(glob.glob(os.path.join(HERE, 'GTK3VICE*')), reverse=True)
-    xpet = a.xpet or find('xpet', 'XPET', [os.path.join(HERE, 'vice-lre-simlink', 'vice', 'src', 'xpet')] +
+    xpet = a.xpet or find('xpet', 'XPET', [os.path.join(HERE, 'vice-simlink', 'vice', 'src', 'xpet')] +
                           [os.path.join(d, 'bin', 'xpet') for d in vice_dirs])
     if not xpet:
         sys.exit('xpet not found (build VICE-LRE-SIMLINK, then use --xpet or XPET=...)')

@@ -115,7 +115,7 @@ repository so the build finds `simlink.c` and `xpet`. The firmware sources
 ```
 git clone --recursive https://github.com/MacGyver4B/petsd-sim.git
 cd petsd-sim
-git clone -b simlink https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git vice-lre-simlink
+git clone -b simlink https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git vice-simlink
 git clone -b petsd2-1.3 https://github.com/MacGyver4B/NODISKEMU-pico.git   # optional
 ```
 
@@ -123,7 +123,7 @@ git clone -b petsd2-1.3 https://github.com/MacGyver4B/NODISKEMU-pico.git   # opt
 Both clones are ignored by git; other places can be given with
 `SIMLINK_DIR=...` (make) and `NDE=...` (scripts, ximgtest).
 
-Build xpet in `vice-lre-simlink/vice` as described in its README (the
+Build xpet in `vice-simlink/vice` as described in its README (the
 launcher finds `vice/src/xpet` there; an installed xpet from this fork in
 your PATH, or `--xpet path`, works too). Run the full `make` there: `make -C
 src xpet` alone misses `libsimlink.a`. On Debian/Raspberry Pi OS configure

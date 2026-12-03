@@ -3,7 +3,7 @@
 #   startet xpet (PET wartet bei READY) mit dem Laufwerk als Geraet 9 am
 #   simlink-Bus und ximgtest als Controller
 DT=$1; DISK=$2; MODE=$3; IMG=$4; shift 4
-V=${VICE:-/home/claude/vice-lre-simlink/vice}
+V=${VICE:-/home/claude/vice/vice-simlink/vice}
 BUS=ximg$$
 rm -f /dev/shm/simlink-$BUS
 xvfb-run -a $V/src/xpet -default -directory $V/data +sound -model 8032 -drive8type 0 +busdevice8 \

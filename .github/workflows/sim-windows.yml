@@ -38,7 +38,7 @@ jobs:
         with:
           repository: MacGyver4B/VICE-LRE-SIMLINK
           ref: simlink
-          path: vice-lre-simlink
+          path: vice-simlink
           sparse-checkout: vice/src/simlink
 
       - uses: msys2/setup-msys2@v2
@@ -65,7 +65,7 @@ jobs:
           avr-gcc --version | head -1
           cargo --version
           pkg-config --cflags --libs libelf || echo "libelf: kein pkg-config-Eintrag"
-          echo "SL=$(cygpath -m "$GITHUB_WORKSPACE/vice-lre-simlink/vice/src/simlink")" >> $GITHUB_ENV
+          echo "SL=$(cygpath -m "$GITHUB_WORKSPACE/vice-simlink/vice/src/simlink")" >> $GITHUB_ENV
 
       - name: simavr 1.8
         run: |

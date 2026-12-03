@@ -1,6 +1,6 @@
 #!/bin/sh
 cd /home/claude/nodiskemu-pico/sim/ximgtest
-C=/home/claude/vice-lre-simlink/vice/src/c1541
+C=/home/claude/vice/vice-simlink/vice/src/c1541
 T=/home/claude/imager/t4040.d64
 chk() { if cmp -s "$1" "$2"; then echo "  => IDENTISCH"; else echo "  => ABWEICHUNG $(cmp -l "$1" "$2" 2>/dev/null | wc -l) Bytes"; fi; }
 run() { pkill -9 -f xpet 2>/dev/null; sleep 1; echo "== $*"; timeout 2400 ./run.sh "$@" 2>&1 | grep -E "^(backup|restore|time|note|question)"; }

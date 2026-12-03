@@ -1,8 +1,8 @@
 # ximgtest - host test program for the X-IMG controller module (src/ximg.c)
 #
-#   make                  simlink from ../vice-lre-simlink/vice/src/simlink
+#   make                  simlink from ../vice-simlink/vice/src/simlink
 #   make SIMLINK_DIR=...
-SIMLINK_DIR ?= ../vice-lre-simlink/vice/src/simlink
+SIMLINK_DIR ?= ../vice-simlink/vice/src/simlink
 NDE         ?= ../NODISKEMU-pico
 CFLAGS ?= -O2 -g -Wall -Wextra -std=c11
 CPPFLAGS += -I$(SIMLINK_DIR) -I$(NDE)/src

@@ -16,7 +16,7 @@
 # Ohne Submodule wird automatisch das simavr der Distribution genommen
 # (Linux: libsimavr-dev). petsdsim gleicht die bekannten Fehler von
 # simavr 1.6 selbst aus, 1.8 ist aber vorzuziehen.
-SIMLINK_DIR ?= ../vice-lre-simlink/vice/src/simlink
+SIMLINK_DIR ?= ../vice-simlink/vice/src/simlink
 PANEL       ?= ../psdpanel/target/release/libpsdpanel.a
 SIMAVR_DIR  ?= ../simavr/simavr
 UNAME       := $(shell uname -s)

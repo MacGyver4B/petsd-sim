@@ -1,9 +1,9 @@
 // simlink.c kommt aus dem VICE-Fork VICE-LRE-SIMLINK (src/simlink);
-// Pfad per SIMLINK_DIR, Vorgabe: ../vice-lre-simlink/vice/src/simlink
-// (das Repo neben psd2sim als sim/vice-lre-simlink auschecken oder verlinken)
+// Pfad per SIMLINK_DIR, Vorgabe: ../vice-simlink/vice/src/simlink
+// (das Repo neben psd2sim als sim/vice-simlink auschecken oder verlinken)
 fn main() {
     let sl = std::env::var("SIMLINK_DIR")
-        .unwrap_or_else(|_| "../vice-lre-simlink/vice/src/simlink".to_string());
+        .unwrap_or_else(|_| "../vice-simlink/vice/src/simlink".to_string());
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     println!("cargo:rerun-if-env-changed=SIMLINK_DIR");
     let mut b = cc::Build::new();

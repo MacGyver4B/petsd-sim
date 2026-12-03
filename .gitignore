@@ -1,5 +1,5 @@
 # lokale Klone und Build-Ausgaben
-vice-lre-simlink
+vice-simlink
 NODISKEMU-pico
 psd2sim/target/
 __pycache__/

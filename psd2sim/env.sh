@@ -7,7 +7,7 @@
 #          auf das SD-Abbild; der Datel-Code liegt nicht im Repo)
 SIM=${SIM:-$(cd "$(dirname "$0")" && pwd)}
 REPO=${NDE:-$(cd "$SIM/.." && pwd)/NODISKEMU-pico}
-VICE=${VICE:-$SIM/../vice-lre-simlink/vice}
+VICE=${VICE:-$SIM/../vice-simlink/vice}
 FW=${FW:-$REPO/pico/build-emu/petsd2.bin}
 WORK=${WORK:-/tmp/psd}
 PSD2SIM=${PSD2SIM:-$SIM/target/release/psd2sim}
