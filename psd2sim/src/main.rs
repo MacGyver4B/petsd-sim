@@ -242,6 +242,7 @@ struct Bridge {
     panel: Option<panel::PanelLink>,
     next_tick: f64,
     card: bool,      // Karte steckt (USB-Stick nicht gezogen)
+    te: Option<bool>, // zuletzt gesehenes TE der 7516x
 }
 
 impl Bridge {
@@ -329,6 +330,15 @@ impl Bridge {
     fn publish(&mut self, emu: &mut Emulator, t: u64) -> bool {
         let (out, oe) = pins_out(emu);
         let mut changed = false;
+        // TE schaltet die Richtung der 7516x um: welche Leitungen die
+        // Firmware als Eingang sieht, haengt davon ab. Auch ohne Aenderung
+        // am Bus muessen die Eingaenge dann neu gesetzt werden, sonst liest
+        // die Firmware nach dem Umschalten noch alte Pegel (z. B. NRFD).
+        let te_now = high(out, oe, self.pins.te);
+        if self.te != Some(te_now) {
+            self.te = Some(te_now);
+            changed = true;
+        }
         let ieee_on = self.panel.as_ref().map(|p| p.io_iec()).unwrap_or(true);
         for b in self.bus.iter_mut() {
             let mut p = 0u8;
@@ -478,7 +488,7 @@ fn main() {
     let mut br = Bridge {
         verbose, bus: Vec::new(),
         pins: if dip40 { Pins::dip40() } else { Pins::xxl() },
-        panel: None, next_tick: 0.0, card: true,
+        panel: None, next_tick: 0.0, card: true, te: None,
     };
     if dip40 {
         let p = panel::new_panel();
