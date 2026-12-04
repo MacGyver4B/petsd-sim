@@ -169,6 +169,13 @@ in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
 -DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
 pico/build-emu/petsd2.bin`.
 
+`make -C petsdsim test` checks a simavr correction built into petsdsim
+(`intfix.c`): on a real AVR an interrupt that is enabled while its flag is
+already set fires at once (e.g. ATN during the few cycles in which the
+firmware has INT0 off); simavr loses it, and writing 1 to EIFR sets the flag
+instead of clearing it. `PSD_NO_INTFIX=1` turns the correction off for
+comparison.
+
 To test your own NODISKEMU changes on the petSD+, build the firmware as
 usual (`make CONFIG=configs/config-petSD+`) and pass the `.elf` with `--avr`.
 

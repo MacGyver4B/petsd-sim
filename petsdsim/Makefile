@@ -58,8 +58,8 @@ ifneq ($(filter MINGW% MSYS%,$(UNAME)),)
   LDFLAGS += -static
 endif
 
-petsdsim: petsdsim.c buscap.c buscap.h ../blkdev.c ../blkdev.h $(SIMLINK_DIR)/simlink.c $(PANEL) $(SIMAVR_LIB)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ petsdsim.c buscap.c ../blkdev.c $(SIMLINK_DIR)/simlink.c $(LIBS)
+petsdsim: petsdsim.c buscap.c buscap.h intfix.c intfix.h ../blkdev.c ../blkdev.h $(SIMLINK_DIR)/simlink.c $(PANEL) $(SIMAVR_LIB)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ petsdsim.c buscap.c intfix.c ../blkdev.c $(SIMLINK_DIR)/simlink.c $(LIBS)
 
 # simavr seriell bauen: parallel faellt die Kern-Konfiguration aus der Reihe.
 # simavr baut mit -Werror; neuere GCC melden in simavr-Quellen Warnungen,
@@ -73,8 +73,21 @@ $(SIMAVR_OBJ)/libsimavr.a:
 $(PANEL):
 	cd ../psdpanel && cargo build --release
 
+# Test: Interrupt freigeben bei gesetztem Flag (intfix.c), ohne PET
+test: test/inttest test/intfw.elf
+	test/inttest test/intfw.elf
+	-test/inttest -n test/intfw.elf
+
+test/intfw.elf: test/intfw.c
+	avr-gcc -mmcu=atmega1284p -Os -o $@ $<
+
+test/inttest: test/inttest.c intfix.c intfix.h $(SIMAVR_LIB)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test/inttest.c intfix.c $(SIMAVR_LIBS) $(if $(BREW),-L$(BREW)/lib) -lelf -lm $(if $(filter Linux,$(UNAME)),-ldl)
+
+.PHONY: test
+
 clean:
-	rm -f petsdsim
+	rm -f petsdsim test/inttest test/intfw.elf
 
 distclean: clean
 	-$(MAKE) -C $(SIMAVR_DIR) clean
