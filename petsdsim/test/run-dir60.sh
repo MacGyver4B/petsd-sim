@@ -20,6 +20,9 @@
 # src/pet/screenlog.c): "#end" und Fehlerkanal " 0 ok" = bestanden; ein
 # BASIC-Fehler beendet xpet sofort (-screenexit, Ausgang 3).
 #
+# DELAY=n verschiebt den Start (Warteschleife im Tastaturpuffer, Vorgabe
+# 9000 = der bekannte Fall), um andere Zeitlagen abzutasten.
+#
 # Umgebung: VICE (gebauter Fork, Vorgabe ../vice-simlink/vice), PETSDSIM,
 # WORK (Arbeitsverzeichnis, Vorgabe mktemp), KEEP=1 (WORK nicht loeschen).
 # Braucht mtools (mcopy) und petcat aus dem VICE-Build.
@@ -69,7 +72,7 @@ XVFB=
 timeout 1200 $XVFB "$XPET" -default -directory "$VICE/data" +sound -model 8032 \
     -drive8type 0 +busdevice8 -ieeesimlink $BUS -warp -limitcycles 45000000 \
     -screenlog screen.log -screenlogfull -screenexit \
-    -keybuf 'fori=1to9000:next:dload"d60",u11\nrun\n' > xpet.log 2>&1
+    -keybuf "fori=1to${DELAY:-9000}:next:dload\"d60\",u11\\nrun\\n" > xpet.log 2>&1
 X=$?
 wait $D
 # xvfb-run ersetzt den Ausgang manchmal durch einen eigenen Aufraeumfehler
