@@ -127,7 +127,39 @@ fn mbox_byte(emu: &Emulator, i: u32) -> u8 {
     (w >> ((i & 3) * 8)) as u8
 }
 
+/// Ein Zeichen der Debugausgabe (Semihosting oder altes Postfach)
+fn log_char(emu: &Emulator, line: &mut String, c: char) {
+    if c == '\n' {
+        // Debug-Ausgabe der Firmware: nur die Startmeldungen bis zum
+        // ersten "idle" und Zeilen "relay ...", alles andere nur mit -v oder PSD2_UART (jedes
+        // Busbyte als Hexdump bremst sonst die Windows-Konsole und
+        // damit die ganze Simulation)
+        let quiet = UART_QUIET.load(Ordering::Relaxed);
+        if !quiet && line.trim_end_matches('\r') == "idle"
+            && !UART_ALL.load(Ordering::Relaxed) {
+            UART_QUIET.store(true, Ordering::Relaxed);
+        }
+        // Relais-Meldungen (wenige Zeilen je LOAD/SAVE) immer zeigen
+        if quiet && !line.contains("relay ") {
+            line.clear();
+            return;
+        }
+        if std::env::var("PSD2_CYC").is_ok() {
+            eprintln!("petsd2 [{}]: {}", emu.cycles(), line.trim_end_matches('\r'));
+        } else {
+            eprintln!("petsd2: {}", line.trim_end_matches('\r'));
+        }
+        line.clear();
+    } else {
+        line.push(c);
+    }
+}
+
 fn mbox(emu: &mut Emulator, line: &mut String) {
+    // Debugausgabe per Semihosting (kostet keine simulierte Zeit)
+    for c in emu.semihost_take_output() {
+        log_char(emu, line, c as char);
+    }
     let cmd = emu.peek(MBOX);
     if cmd == 0 {
         return;
@@ -160,30 +192,7 @@ fn mbox(emu: &mut Emulator, line: &mut String) {
         5 => {
             for i in 0..len {
                 let c = mbox_byte(emu, i) as char;
-                if c == '\n' {
-                    // Debug-Ausgabe der Firmware: nur die Startmeldungen bis zum
-                    // ersten "idle" und Zeilen "relay ...", alles andere nur mit -v oder PSD2_UART (jedes
-                    // Busbyte als Hexdump bremst sonst die Windows-Konsole und
-                    // damit die ganze Simulation)
-                    let quiet = UART_QUIET.load(Ordering::Relaxed);
-                    if !quiet && line.trim_end_matches('\r') == "idle"
-                        && !UART_ALL.load(Ordering::Relaxed) {
-                        UART_QUIET.store(true, Ordering::Relaxed);
-                    }
-                    // Relais-Meldungen (wenige Zeilen je LOAD/SAVE) immer zeigen
-                    if quiet && !line.starts_with("relay ") {
-                        line.clear();
-                        continue;
-                    }
-                    if std::env::var("PSD2_CYC").is_ok() {
-                        eprintln!("petsd2 [{}]: {}", emu.cycles(), line.trim_end_matches('\r'));
-                    } else {
-                        eprintln!("petsd2: {}", line.trim_end_matches('\r'));
-                    }
-                    line.clear();
-                } else {
-                    line.push(c);
-                }
+                log_char(emu, line, c);
             }
         }
         _ => eprintln!("psd2sim: unbekanntes Postfach-Kommando {}", cmd),
@@ -475,7 +484,8 @@ fn main() {
         .step_quantum(step)
         // Timer, UART, SPI, I2C, ADC, PWM, DMA alle n Takte (Kerne, PIO und
         // GPIO weiter je Schritt); PSD2_PQ=0 schaltet das ab
-        .peripheral_quantum(pq);
+        .peripheral_quantum(pq)
+        .semihosting(true);
     if let Some(mb) = psram_mb {
         builder = builder.psram(mb << 20);
         eprintln!("psd2sim: PSRAM {} MB an QMI-CS1", mb);
