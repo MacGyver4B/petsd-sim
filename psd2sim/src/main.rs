@@ -162,7 +162,7 @@ fn mbox(emu: &mut Emulator, line: &mut String) {
                 let c = mbox_byte(emu, i) as char;
                 if c == '\n' {
                     // Debug-Ausgabe der Firmware: nur die Startmeldungen bis zum
-                    // ersten "idle", danach nur mit -v oder PSD2_UART (jedes
+                    // ersten "idle" und Zeilen "relay ...", alles andere nur mit -v oder PSD2_UART (jedes
                     // Busbyte als Hexdump bremst sonst die Windows-Konsole und
                     // damit die ganze Simulation)
                     let quiet = UART_QUIET.load(Ordering::Relaxed);
@@ -170,7 +170,8 @@ fn mbox(emu: &mut Emulator, line: &mut String) {
                         && !UART_ALL.load(Ordering::Relaxed) {
                         UART_QUIET.store(true, Ordering::Relaxed);
                     }
-                    if quiet {
+                    // Relais-Meldungen (wenige Zeilen je LOAD/SAVE) immer zeigen
+                    if quiet && !line.starts_with("relay ") {
                         line.clear();
                         continue;
                     }
