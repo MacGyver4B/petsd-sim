@@ -7,12 +7,12 @@
 #
 # -k  der bekannte Abbruch ist erlaubt: ?DEVICE NOT PRESENT in Zeile 10
 #     (Firmware-Zeitfenster: Timer-Interrupt verzoegert die ATN-Quittung
-#     nach dem Zeilenzeiger, siehe docufolder petsd-sim/STAND.md Punkt 3b).
-#     Gemeldet wird er trotzdem; nur der Ausgang ist dann 0. Gilt, bis das
-#     in NODISKEMU entschieden ist. Ohne -k ist er ein Fehler.
+#     nach dem Zeilenzeiger). Behoben in NODISKEMU-pico petsd2-1.3 5070df3,
+#     der Firmware in firmware/ seit 4.12.2026; -k nur noch fuer aeltere
+#     Firmware. Gemeldet wird der Abbruch trotzdem, nur der Ausgang ist 0.
 #
 # Karte und Programm sind Byte fuer Byte die, mit denen der Abbruch
-# gefunden wurde (deterministisch mit firmware/NODISKEMU-petSD+.elf).
+# gefunden wurde (deterministisch mit der Firmware vor 5070df3).
 # Schon eine andere Programmlaenge verschiebt die Ladezeit gegen den
 # Timer-Interrupt, dann trifft der Lauf das Zeitfenster nicht mehr - also
 # nichts daran aendern. Deshalb auch keine Statuszeile per POKE: bewertet

@@ -171,7 +171,7 @@ To build it yourself: MSYS2 shell UCRT64 with the packages listed in the
 workflow file, then the same `make CC=gcc` / `cargo build --release` steps.
 
 Both firmwares are prebuilt in `firmware/` (NODISKEMU-pico, branch
-`petsd2-1.3`). To build the petSD2 firmware yourself you need the Pico SDK;
+`petsd2-1.3`; petSD+ at 5070df3). To build the petSD2 firmware yourself you need the Pico SDK;
 in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
 -DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
 pico/build-emu/petsd2.bin`.
@@ -181,10 +181,14 @@ Tests for the petSD+ simulator:
 - `make -C petsdsim test` – checks that the simavr in use fires an
   interrupt enabled while its flag is set (INT0, PCINT, timer), without a PET.
 - `petsdsim/test/run-dir60.sh [-k] [firmware.elf]` – DIRECTORY of 60 files
-  three times on an 8032, judged by exit code (0 = passed). With the
-  prebuilt firmware it hits a known, rare timing window in the firmware
+  three times on an 8032, judged by exit code (0 = passed). Firmware older
+  than NODISKEMU-pico 5070df3 hits a rare timing window there
   (`?DEVICE NOT PRESENT` in line 10, see the comment in the script); `-k`
-  accepts exactly that abort until it is fixed in NODISKEMU.
+  accepts exactly that abort. `DELAY=n` shifts the start to try other
+  timings.
+- `petsdsim/test/run-u1.sh [firmware.elf]` – a U1 block read followed at
+  once by TALK (machine code, about 100 µs later), 200 times: the drive
+  must not release the bus while it holds the new ATN cycle.
 
 To test your own NODISKEMU changes on the petSD+, build the firmware as
 usual (`make CONFIG=configs/config-petSD+`) and pass the `.elf` with `--avr`.
