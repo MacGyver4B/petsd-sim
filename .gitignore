@@ -6,3 +6,4 @@ __pycache__/
 # EEPROM-Dateien der Simulation
 *.eep
 *.EEP
+psd2sim/test/psdtest.prg
