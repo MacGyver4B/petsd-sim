@@ -402,6 +402,7 @@ fn main() {
     let mut board = std::env::var("PSD2_BOARD").unwrap_or_default();
     let mut http: Option<u16> = None;
     let mut hold = String::new();
+    let mut psram_mb: Option<usize> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -433,11 +434,16 @@ fn main() {
                 look = (args[i + 1].parse::<f64>().expect("-l us") * 1e6) as u64;
                 args.drain(i..i + 2);
             }
+            "-p" => {
+                // PSRAM an QMI-CS1 in MB (2, 4 oder 8), wie Olimex RP2350-PICO2-XXL
+                psram_mb = Some(args[i + 1].parse().expect("-p MB"));
+                args.drain(i..i + 2);
+            }
             _ => i += 1,
         }
     }
     if args.len() != 2 && args.len() != 3 {
-        eprintln!("usage: psd2sim [-v] [-l vorausschau_us] [-s sdkarte.img] [-b dip40 [-w port] [-k tasten] [-r A00|A02]] firmware.bin ieeebus [iecbus]");
+        eprintln!("usage: psd2sim [-v] [-l vorausschau_us] [-s sdkarte.img] [-p psram_mb] [-b dip40 [-w port] [-k tasten] [-r A00|A02]] firmware.bin ieeebus [iecbus]");
         std::process::exit(1);
     }
     UART_ALL.store(verbose > 0 || std::env::var("PSD2_UART").is_ok(), Ordering::Relaxed);
@@ -451,39 +457,31 @@ fn main() {
         eprintln!("psd2sim: SD-Karte {} ({} Bloecke)", p, unsafe { sd_blocks() });
     }
     let mut uline = String::new();
-    // Die Firmware umgeht den Bootrom (siehe unten), ein leerer reicht;
-    // PICOEM_BOOTROM laedt bei Bedarf ein echtes Abbild.
+    // Start wie auf dem Chip ueber den echten Bootrom (A4, in picoem
+    // eingebaut); PICOEM_BOOTROM laedt bei Bedarf ein anderes Abbild.
     let bootrom = match std::env::var("PICOEM_BOOTROM") {
         Ok(p) => std::fs::read(p).expect("Bootrom"),
-        Err(_) => vec![0u8; 32 * 1024],
+        Err(_) => rp2350_emu::BOOTROM_A4.to_vec(),
     };
     // Schrittweite in Takten: kleiner = Ausgaenge zeitgenauer am Bus
     // Standard: fein (8) nur, solange die Firmware die Interrupts sperrt
     // (AR6-Zeitfenster), sonst grob (64)
     let step: u32 = std::env::var("PSD2_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
     let coarse: u64 = std::env::var("PSD2_COARSE").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
-    let mut emu = EmulatorBuilder::new(Config::default())
+    let mut builder = EmulatorBuilder::new(Config::default())
         .package(Package::Qfn80) // Olimex RP2350-PICO2-XXL: RP2350B
-        .step_quantum(step)
-        .build()
-        .expect("Emulator");
+        .step_quantum(step);
+    if let Some(mb) = psram_mb {
+        builder = builder.psram(mb << 20);
+        eprintln!("psd2sim: PSRAM {} MB an QMI-CS1", mb);
+    }
+    let mut emu = builder.build().expect("Emulator");
     emu.load_bootrom(&bootrom);
     emu.load_flash(&fw);
     emu.reset();
-    // Bootrom-Pruefung des Flash-Abbilds umgehen (wie die OneROM-Werkzeuge
-    // in picoem): Kern 0 startet direkt ueber die Vektortabelle am Anfang
-    // des Flash; Kern 1 bleibt im Bootrom und wartet auf multicore_launch.
-    {
-        let sp = u32::from_le_bytes(fw[0..4].try_into().unwrap());
-        let pc = u32::from_le_bytes(fw[4..8].try_into().unwrap()) & !1;
-        emu.core_mut(0).regs.set_sp(sp);
-        emu.core_mut(0).regs.set_pc(pc);
-        // wie der Bootrom: Vektortabelle im Flash (das SDK kopiert sie ins RAM)
-        emu.core_mut(0).ppb.vtor = 0x1000_0000;
-        // nach dem Reset steht FAULTMASK in picoem auf 1, der Bootrom gibt
-        // die Ausnahmen vor dem Sprung frei
-        emu.core_mut(0).regs.faultmask = 0;
-    }
+    // Der Bootrom prueft das Abbild (IMAGE_DEF des pico-sdk) und startet es
+    // nach etwa 10 ms simulierter Zeit; Kern 1 wartet dort auf
+    // multicore_launch.
     let dip40 = board == "dip40" || board == "petsd2_dip40";
     let mut br = Bridge {
         verbose, bus: Vec::new(),

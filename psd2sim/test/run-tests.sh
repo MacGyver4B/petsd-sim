@@ -11,8 +11,12 @@ P=$VICE/src
 $P/tools/petcat/petcat -w40 -l 0401 -o $T/psdtest.prg -- $T/psdtest.bas || exit 2
 cd "$WORK" && cp sd.img sdt.img && mcopy -o -i sdt.img@@1M t.d81 $T/psdtest.prg ::/ || exit 2
 $T/../run-xpet.sh tst 60000000 'load"psdtest*",11\nrun\n' sdt.img > /dev/null 2>&1
-mtype -i sd_tst.img@@1M ::TESTLOG > log.txt 2>/dev/null || { echo "kein Testprotokoll"; exit 1; }
-n=$(tr '\r' '\n' < log.txt | grep -c ': ')
-bad=$(tr '\r' '\n' < log.txt | grep ': FEHLER' | grep -v '^REL NEU:')
+# das Protokoll heisst je nach x00-Einstellung TESTLOG oder TESTLOG.S00
+mtype -i sd_tst.img@@1M ::TESTLOG.S00 > log.txt 2>/dev/null \
+  || mtype -i sd_tst.img@@1M ::TESTLOG > log.txt 2>/dev/null || { echo "kein Testprotokoll"; exit 1; }
+# x00-Kopf (26 Bytes, "C64File") ueberspringen
+head -c 7 log.txt | grep -q C64File && { tail -c +27 log.txt > log2.txt; mv log2.txt log.txt; }
+n=$(tr '\r' '\n' < log.txt | grep -ac ': ')
+bad=$(tr '\r' '\n' < log.txt | grep -a ': FEHLER' | grep -av '^REL NEU:')
 echo "$n Tests"; [ -z "$bad" ] && { echo "alle ok (REL NEU bekannt)"; exit 0; }
 echo "$bad"; exit 1
