@@ -132,15 +132,22 @@ also needs `libevdev-dev`. Then:
 ```
 (cd psdpanel && cargo build --release)     # front panel, used by both
 (cd psd2sim  && cargo build --release)     # petSD2 simulator
-(cd petsdsim && make)                      # petSD+ simulator, builds simavr 1.8 first
+(cd petsdsim && make)                      # petSD+ simulator, builds simavr first
 ```
 
-petsdsim uses simavr 1.8 from the submodule `simavr`. To build it you
+petsdsim uses simavr from the submodule `simavr`: the fork
+MacGyver4B/simavr, branch `fix-enable-raised` (current simavr plus a fix:
+on a real AVR an interrupt that is enabled while its flag is already set
+fires at once, e.g. ATN during the few cycles in which the firmware has
+INT0 off; simavr lost it, and writing 1 to EIFR set the flag instead of
+clearing it). After pulling: `git submodule sync && git submodule update`.
+To build it you
 need the AVR toolchain and libelf: Debian/Ubuntu/Raspberry Pi OS
 `apt install gcc-avr avr-libc libelf-dev`; macOS `brew tap osx-cross/avr &&
 brew install avr-gcc libelf`. `make SIMAVR=system` uses the simavr of your
 distribution instead (Debian/Ubuntu ship 1.6, `libsimavr-dev`); petsdsim
-works around the known 1.6 bugs, but 1.8 is preferred.
+works around the known 1.6 bugs, but it lacks the interrupt fix above
+(`make test` in petsdsim shows it), so the bundled one is preferred.
 
 ### Windows
 
@@ -169,12 +176,15 @@ in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
 -DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
 pico/build-emu/petsd2.bin`.
 
-`make -C petsdsim test` checks a simavr correction built into petsdsim
-(`intfix.c`): on a real AVR an interrupt that is enabled while its flag is
-already set fires at once (e.g. ATN during the few cycles in which the
-firmware has INT0 off); simavr loses it, and writing 1 to EIFR sets the flag
-instead of clearing it. `PSD_NO_INTFIX=1` turns the correction off for
-comparison.
+Tests for the petSD+ simulator:
+
+- `make -C petsdsim test` – checks that the simavr in use fires an
+  interrupt enabled while its flag is set (INT0, PCINT, timer), without a PET.
+- `petsdsim/test/run-dir60.sh [-k] [firmware.elf]` – DIRECTORY of 60 files
+  three times on an 8032, judged by exit code (0 = passed). With the
+  prebuilt firmware it hits a known, rare timing window in the firmware
+  (`?DEVICE NOT PRESENT` in line 10, see the comment in the script); `-k`
+  accepts exactly that abort until it is fixed in NODISKEMU.
 
 To test your own NODISKEMU changes on the petSD+, build the firmware as
 usual (`make CONFIG=configs/config-petSD+`) and pass the `.elf` with `--avr`.

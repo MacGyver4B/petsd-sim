@@ -54,7 +54,6 @@
 
 #include "simlink.h"
 #include "buscap.h"
-#include "intfix.h"
 #include "../blkdev.h"
 
 
@@ -888,11 +887,6 @@ usage:
     avr_irq_register_notify(avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ('C'), IOPORT_IRQ_DIRECTION_ALL), ddr_write, (void *)(intptr_t)2);
     avr_irq_register_notify(avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ('D'), IOPORT_IRQ_DIRECTION_ALL), ddr_write, (void *)(intptr_t)3);
     avr_register_io_write(avr, 0x61, clkpr_write, NULL);    /* CLKPR */
-    /* Interrupt freigeben bei schon gesetztem Flag: wie der echte AVR sofort
-       ausloesen (simavr verliert das sonst, z. B. ATN waehrend
-       ieee488_BusIdleUnlessAtn); PSD_NO_INTFIX=1 schaltet es zum Vergleich ab */
-    if (!getenv("PSD_NO_INTFIX"))
-        intfix_install(avr);
     /* feste Eingaenge: Karte da, kein Schreibschutz, I2C-Leitungen hoch,
        Tasten: ADC7 etwa 550 (Ruhewert ohne Taste, readbuttons.inc) */
     pin('D', 5, 0);

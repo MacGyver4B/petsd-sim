@@ -1,4 +1,5 @@
 [submodule "simavr"]
 	path = simavr
-	url = https://github.com/buserror/simavr
+	url = https://github.com/MacGyver4B/simavr
 	ignore = dirty
+	branch = fix-enable-raised

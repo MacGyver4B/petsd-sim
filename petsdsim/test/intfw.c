@@ -1,5 +1,5 @@
 /*
- * intfw.c - Testfirmware (ATmega1284P) fuer intfix: Interrupt freigeben,
+ * intfw.c - Testfirmware (ATmega1284P) fuer simavr: Interrupt freigeben,
  * waehrend das Flag schon steht, muss sofort ausloesen (Datenblatt).
  *
  * Ergebnis in GPIOR0, ein Bit je bestandenem Fall, GPIOR1 = 0xA5 am Ende:
