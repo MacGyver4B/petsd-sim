@@ -87,7 +87,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "picoem-common"
 version = "0.2.2"
-source = "git+https://github.com/MacGyver4B/picoem?branch=rp2350b-fixes#76c64050ba20731abd55d4bfca58f7cdccd1ac3d"
+source = "git+https://github.com/MacGyver4B/picoem?branch=rp2350b-fixes#21186f52efc97279db7a0be8782782b8c7c95ae1"
 dependencies = [
  "libc",
  "tracing",
@@ -134,7 +134,7 @@ dependencies = [
 [[package]]
 name = "rp2350-emu"
 version = "0.2.6"
-source = "git+https://github.com/MacGyver4B/picoem?branch=rp2350b-fixes#76c64050ba20731abd55d4bfca58f7cdccd1ac3d"
+source = "git+https://github.com/MacGyver4B/picoem?branch=rp2350b-fixes#21186f52efc97279db7a0be8782782b8c7c95ae1"
 dependencies = [
  "picoem-common",
  "sha2",

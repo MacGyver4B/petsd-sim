@@ -467,10 +467,14 @@ fn main() {
     // Standard: fein (8) nur, solange die Firmware die Interrupts sperrt
     // (AR6-Zeitfenster), sonst grob (64)
     let step: u32 = std::env::var("PSD2_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
+    let pq: u32 = std::env::var("PSD2_PQ").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
     let coarse: u64 = std::env::var("PSD2_COARSE").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
     let mut builder = EmulatorBuilder::new(Config::default())
         .package(Package::Qfn80) // Olimex RP2350-PICO2-XXL: RP2350B
-        .step_quantum(step);
+        .step_quantum(step)
+        // Timer, UART, SPI, I2C, ADC, PWM, DMA alle n Takte (Kerne, PIO und
+        // GPIO weiter je Schritt); PSD2_PQ=0 schaltet das ab
+        .peripheral_quantum(pq);
     if let Some(mb) = psram_mb {
         builder = builder.psram(mb << 20);
         eprintln!("psd2sim: PSRAM {} MB an QMI-CS1", mb);
