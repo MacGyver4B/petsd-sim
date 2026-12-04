@@ -12,7 +12,12 @@ K='fori=1to2000:next\nload"big2",9\nsave"@:chk",11\nsave"neu",9\n10 open1,9,15:i
 check() {   # name image
   n=$1; img=$2; ok=1
   rm -f chk_$n.bin neu_$n.bin
-  mcopy -n -o -i sd_$n.img@@1M ::CHK chk_$n.bin 2>/dev/null
+  # die Firmware legt CHK als x00 an (CHK.P00, 26 Bytes Kopf), aeltere ohne
+  if mcopy -n -o -i sd_$n.img@@1M ::CHK.P00 chk_$n.p00 2>/dev/null; then
+    tail -c +27 chk_$n.p00 > chk_$n.bin; rm -f chk_$n.p00
+  else
+    mcopy -n -o -i sd_$n.img@@1M ::CHK chk_$n.bin 2>/dev/null
+  fi
   $VICE/src/c1541 -attach d_$n.img -read neu neu_$n.bin >/dev/null 2>&1
   l=$(cmp -s big2 chk_$n.bin && echo ok || echo FEHLER)
   s=$(cmp -s big2 neu_$n.bin && echo ok || echo FEHLER)
@@ -31,7 +36,7 @@ for c in "$@"; do
     std1541) run std1541 ar.d64 1541 sd.img 190000000 ;;
     ar1541)  run ar1541 ar.d64 1541 sd_ar.img ;;
     ar1571)  run ar1571 ar.d64 1571 sd_ar.img ;;
-    ar1581)  run ar1581 ar.d81 1581 sd_ar.img ;;
+    ar1581)  run ar1581 ar.d81 1581 sd_ar.img 190000000 ;;  # SAVE ueber das Standardprotokoll (kein AR6-SAVE auf der 1581)
     std1581) run std1581 ar.d81 1581 sd.img 190000000 ;;
     ds1571)  run ds1571 ds.d71 1571 sd_ar.img 190000000 ;;
     ss1571)  run ss1571 ar.d64 1571 sd_ar.img ;;
