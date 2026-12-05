@@ -31,11 +31,12 @@ run() {     # name image drivetype sdimg [zyklen]
 }
 
 # kleine Dateien (1 und 2 Bloecke) direkt vom PET auf die 1581 speichern;
-# Vergleich mit petcat (k1.txt/k2.txt im Arbeitsordner), Verzeichnis zeigen
+# Vergleich mit petcat (k1.txt/k2.txt im Arbeitsordner), Verzeichnis zeigen;
+# danach LOAD von Spur 39, damit die 1581 ihren Spur-Cache zurueckschreibt
 small() {   # name text drivetype
   n=$1; t=$2
-  k='fori=1to2000:next\n'"$(awk '{printf "%s\\n", $0}' $t)"'save"neu",9\nrun\nfori=1to3000:next\n'
-  RELAY_END=${RELAY_END-'relay SAVE '} SDIMG=sd_ar.img $R $n ${4:-30000000} "$k" ar.d81 $3 > /dev/null 2>&1
+  k='fori=1to2000:next\n'"$(awk '{printf "%s\\n", $0}' $t)"'save"neu",9\nrun\nload"big2",9\n'
+  RELAY_END=${RELAY_END-'relay AR6 1581'} SDIMG=sd_ar.img $R $n ${4:-30000000} "$k" ar.d81 $3 > /dev/null 2>&1
   rm -f neu_$n.bin
   $VICE/src/c1541 -attach d_$n.img -read neu neu_$n.bin >/dev/null 2>&1
   $VICE/src/tools/petcat/petcat -w2 -l 0401 -o ref_$n.prg -- $t 2>/dev/null
@@ -43,6 +44,17 @@ small() {   # name text drivetype
   d=$($VICE/src/c1541 -attach d_$n.img -dir 2>/dev/null | grep -i neu | tr -s ' ')
   info=$(grep -o 'WACHHUND[^,]*\|relay SAVE [A-Za-z0-9]*: [0-9]* Bytes in [0-9]* ms' b_$n.log | tr '\n' ';')
   echo "$(date +%H:%M) $n: SAVE $s, Verzeichnis: $d | $info" >> $OUT
+}
+
+# Vergleich der Uebertragungsarten (Messung): relay_force in der Firmware
+# 1 = AR6, 2 = Burst, 3 = Standard; LOAD, SAVE, LOAD (Spurwechsel fuer die 1581)
+vgl() {     # name image drivetype modus
+  n=$1; adr=$(arm-none-eabi-nm "${FW%.bin}.elf" | awk '$3=="relay_force"{print "0x"$1}')
+  K='fori=1to2000:next\nload"big2",9\nsave"@:chk",11\nsave"neu",9\nload"big2",9\n'
+  PSD2_SET="$adr=$4" RELAY_END='relay LOAD fertig' RELAY_END_N=2 SDIMG=sd_ar.img \
+    $R $n 400000000 "$K" $2 $3 > /dev/null 2>&1
+  check $n $2
+  echo "   $(grep -ao 'relay LOAD fertig[^\r]*\|relay SAVE [A-Za-z]*: [0-9]* Bytes in [0-9]* ms\|relay \(AR6\|Burst\) [0-9]*: [0-9]* Bytes[^,]*' b_$n.log | tr '\n' ';')" >> $OUT
 }
 
 [ $# -eq 0 ] && set -- std1541 ar1541 ar1571 ar1581 absent
@@ -56,6 +68,18 @@ for c in "$@"; do
     k1581a)  small k1581a k1.txt 1581 ;;
     k1581b)  small k1581b k2.txt 1581 ;;
     std1581) run std1581 ar.d81 1581 sd.img 190000000 ;;
+    bs1571)  K='fori=1to2000:next\nload"big2",9\nsave"@:chk",11\nload"big2",9\n'; RELAY_END='relay Burst' RELAY_END_N=2 run bs1571 ds.d71 1571 sd_ar.img 190000000 ;;  # Burst-LOAD (doppelseitig, AR6 im 1541-Modus geht nicht), nur LOAD
+    v71ds)  vgl v71ds ds.d71 1571 1 ;;
+    v71f)   vgl v71f fresh.d71 1571 1 ;;   # frische doppelseitige Diskette, AR6
+    v71fs)  vgl v71fs fresh.d71 1571 3 ;;  # dieselbe, Standard erzwungen
+    v1541a) vgl v1541a ar.d64 1541 1 ;;
+    v1541s) vgl v1541s ar.d64 1541 3 ;;
+    v1571a) vgl v1571a ar.d64 1571 1 ;;
+    v1571b) vgl v1571b ar.d64 1571 2 ;;
+    v1571s) vgl v1571s ar.d64 1571 3 ;;
+    v1581a) vgl v1581a ar.d81 1581 1 ;;
+    v1581b) vgl v1581b ar.d81 1581 2 ;;
+    v1581s) vgl v1581s ar.d81 1581 3 ;;
     ds1571)  run ds1571 ds.d71 1571 sd_ar.img 190000000 ;;
     ss1571)  run ss1571 ar.d64 1571 sd_ar.img ;;
     absent)  SDIMG=sd_ar.img $R absent 20000000 'fori=1to2000:next\nload"big2",9\nsave"neu",9\n' ar.d64 0 > /dev/null 2>&1

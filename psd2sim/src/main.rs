@@ -121,6 +121,46 @@ const MBOX: u32 = 0x2008_0000;
 
 static UART_QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static UART_ALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SEEN_IDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Pin-Mitschnitt (picoem debug_pin_trace): PSD2_PINS=<Pinmaske hex>,
+/// Ausgabe als CSV nach PSD2_PINS_FILE (Vorgabe psd2pins.csv). Nur fuer
+/// Messlaeufe: kostet keine simulierte Zeit, macht die Simulation aber
+/// etwa 40 % langsamer (PIO taktweise).
+static TRACE: std::sync::Mutex<Option<std::io::BufWriter<std::fs::File>>> = std::sync::Mutex::new(None);
+
+fn trace_init(emu: &mut Emulator) {
+    let Ok(m) = std::env::var("PSD2_PINS") else { return };
+    let mask = u64::from_str_radix(m.trim_start_matches("0x"), 16).expect("PSD2_PINS: Pinmaske hex");
+    let name = std::env::var("PSD2_PINS_FILE").unwrap_or_else(|_| "psd2pins.csv".into());
+    let mut f = std::io::BufWriter::new(std::fs::File::create(&name).expect("PSD2_PINS_FILE"));
+    use std::io::Write;
+    writeln!(f, "takt,pins,vorher,nachher,verursacher").unwrap();
+    *TRACE.lock().unwrap() = Some(f);
+    emu.debug_pin_trace(mask);
+    eprintln!("psd2sim: Pin-Mitschnitt Maske {:#x} nach {}", mask, name);
+}
+
+fn trace_drain(emu: &mut Emulator) {
+    let mut g = TRACE.lock().unwrap();
+    let Some(f) = g.as_mut() else { return };
+    use std::io::Write;
+    use rp2350_emu::debug::PinCause;
+    let mut n = 0;
+    for c in emu.debug_take_pin_changes() {
+        let who = match c.cause {
+            PinCause::Sio => "sio".to_string(),
+            PinCause::Pio { block, sm } => format!("pio{}.{}", block, sm),
+            PinCause::External => "extern".to_string(),
+            PinCause::Pad => "pad".to_string(),
+        };
+        writeln!(f, "{},{:#x},{:#x},{:#x},{}", c.cycle, c.pins, c.before, c.after, who).unwrap();
+        n += 1;
+    }
+    if n > 0 {
+        f.flush().unwrap();   // psd2sim wird am Testende per Signal beendet
+    }
+}
 
 fn mbox_byte(emu: &Emulator, i: u32) -> u8 {
     let w = emu.peek(MBOX + 16 + (i & !3));
@@ -135,6 +175,9 @@ fn log_char(emu: &Emulator, line: &mut String, c: char) {
         // Busbyte als Hexdump bremst sonst die Windows-Konsole und
         // damit die ganze Simulation)
         let quiet = UART_QUIET.load(Ordering::Relaxed);
+        if line.trim_end_matches('\r') == "idle" {
+            SEEN_IDLE.store(true, Ordering::Relaxed);
+        }
         if !quiet && line.trim_end_matches('\r') == "idle"
             && !UART_ALL.load(Ordering::Relaxed) {
             UART_QUIET.store(true, Ordering::Relaxed);
@@ -155,7 +198,32 @@ fn log_char(emu: &Emulator, line: &mut String, c: char) {
     }
 }
 
+/// PSD2_SET="adresse=wert[,...]" (hex bzw. dez, je ein Byte): nach dem
+/// Start der Firmware (erste Zeile "idle") in den RAM schreiben, z. B. den
+/// Messschalter relay_force (Adresse aus der ELF per nm)
+static POKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn pokes(emu: &mut Emulator) {
+    if POKED.load(Ordering::Relaxed) || !SEEN_IDLE.load(Ordering::Relaxed) {
+        return;
+    }
+    POKED.store(true, Ordering::Relaxed);
+    let Ok(v) = std::env::var("PSD2_SET") else { return };
+    for e in v.split(',') {
+        let Some((a, w)) = e.split_once('=') else { continue };
+        let num = |x: &str| if let Some(h) = x.trim().strip_prefix("0x") { u32::from_str_radix(h, 16) } else { x.trim().parse() };
+        let (Ok(a), Ok(w)) = (num(a), num(w)) else { continue };
+        let al = a & !3;
+        let sh = (a & 3) * 8;
+        let old = emu.peek(al);
+        emu.poke(al, (old & !(0xff << sh)) | ((w & 0xff) << sh));
+        eprintln!("psd2sim: {:#010x} = {}", a, w & 0xff);
+    }
+}
+
 fn mbox(emu: &mut Emulator, line: &mut String) {
+    trace_drain(emu);
+    pokes(emu);
     // Debugausgabe per Semihosting (kostet keine simulierte Zeit)
     for c in emu.semihost_take_output() {
         log_char(emu, line, c as char);
@@ -243,6 +311,43 @@ struct Bus {
     last_ext: u64,          // Buszeit der letzten ausgewerteten Aenderung
     warn_peek: u64,         // Zaehler: Zustand nur an der Fortschrittsgrenze gesehen
     pend: std::collections::VecDeque<(u64, u8, u8)>,   // (Emulatorzeit, pull, data)
+    // Fast Serial (nur IEC). VICE reicht Bytes weiter, ueber simlink schaltet
+    // jedes Byte das SRQ-Bit um, der Wert steht in den Daten. Auf der Leitung
+    // (C128-Schaltplan, wie 1571/1581): SRQ = CNT der 6526, Ruhe high, Bit
+    // bei steigender Flanke gueltig, MSB zuerst; DATA = SP, 1 = high.
+    fast_in: std::collections::VecDeque<(u64, u8)>,   // (Startzeit, Byte) zum Laufwerk -> RP
+    fast_out_on: bool,      // RP taktet gerade ein Byte aus
+    fast_out_n: u8,         // davon schon empfangene Bits
+    fast_out_b: u8,
+    fast_srq_prev: bool,    // SRQ-Ausgang beim letzten publish gezogen
+    pub_fast: u8,           // SRQ-Umschaltbit fuer simlink
+    pub_fast_d: u8,         // letztes gesendetes Fast-Byte
+}
+
+/// Bitzeit des Laufwerks (6526 Timer A = 6 bei 2 MHz: 7 Takte je Unterlauf,
+/// zwei Unterlaeufe je Bit) in ps
+const FS_BIT_PS: u64 = 7_000_000;
+
+impl Bus {
+    /// Pegel der Fast-Serial-Leitungen zum Zeitpunkt t: Some((SRQ low, DATA low))
+    /// solange ein Byte vom Laufwerk ausgegeben wird
+    fn fast_wave(&mut self, t: u64) -> Option<(bool, bool)> {
+        while let Some(&(st, _)) = self.fast_in.front() {
+            if t >= st + 8 * FS_BIT_PS {
+                self.fast_in.pop_front();
+            } else {
+                break;
+            }
+        }
+        let &(st, b) = self.fast_in.front()?;
+        if t < st {
+            return None;
+        }
+        let k = (t - st) / FS_BIT_PS;               // Bit 0..7, MSB zuerst
+        let bit = (b >> (7 - k)) & 1;
+        let first_half = (t - st) % FS_BIT_PS < FS_BIT_PS / 2;
+        Some((first_half, bit == 0))
+    }
 }
 
 struct Bridge {
@@ -259,6 +364,7 @@ impl Bridge {
     /// Buszustand (andere + eigene Leitungen) auf die Eingangspins
     fn apply(&mut self, emu: &mut Emulator, t: u64) {
         let (out, oe) = pins_out(emu);
+        let fw: Vec<Option<(bool, bool)>> = self.bus.iter_mut().map(|b| b.fast_wave(t)).collect();
         let mut val: u64 = 0;
         let mut mask: u64 = 0;
         {
@@ -274,7 +380,7 @@ impl Bridge {
             }
             // ATtiny25 IO_IEC = 0 sperrt den IEEE-Bus (petSD+ 2.x)
             let ieee_on = self.panel.as_ref().map(|p| p.io_iec()).unwrap_or(true);
-            for b in &self.bus {
+            for (k, b) in self.bus.iter().enumerate() {
                 let (mut l, mut d) = (b.ext_pull | b.pub_pull, b.ext_data | b.pub_data);
                 if !b.iec && !ieee_on {
                     l = 0;
@@ -307,11 +413,21 @@ impl Bridge {
                     }
                 } else {
                     // 74LVC14A invertiert: Pin high = Leitung low
+                    // SRQ-Bit von simlink ist kein Pegel, sondern der Fast-
+                    // Serial-Takt (siehe Bus::fast_in); Leitung sonst frei
                     let i = self.pins.iec_in;
                     put(i[0], l & IEC_CLK != 0);
-                    put(i[1], l & IEC_DATA != 0);
                     put(i[2], l & IEC_ATN != 0);
-                    put(i[3], l & IEC_SRQ != 0);
+                    match fw[k] {
+                        Some((srq_low, data_low)) => {
+                            put(i[1], l & IEC_DATA != 0 || data_low);
+                            put(i[3], srq_low);
+                        }
+                        None => {
+                            put(i[1], l & IEC_DATA != 0);
+                            put(i[3], false);
+                        }
+                    }
                 }
             }
         }
@@ -381,10 +497,34 @@ impl Bridge {
             } else {
                 // 74LS07/74LVC07A: Pin low = Leitung low
                 let o = self.pins.iec_out;
+                // Fast Serial vom RP: fallende SRQ-Flanke beginnt ein Byte,
+                // bei jeder steigenden gilt DATA (1 = frei); nach 8 Bits als
+                // Byte mit SRQ-Umschaltbit an simlink (wie VICE)
+                let srq = pulled(out, oe, o[3]);
+                let data = pulled(out, oe, o[1]);
+                if srq && !b.fast_srq_prev && !b.fast_out_on {
+                    b.fast_out_on = true;
+                    b.fast_out_n = 0;
+                    b.fast_out_b = 0;
+                }
+                if !srq && b.fast_srq_prev && b.fast_out_on {
+                    b.fast_out_b = (b.fast_out_b << 1) | (!data as u8);
+                    b.fast_out_n += 1;
+                    if b.fast_out_n == 8 {
+                        b.fast_out_on = false;
+                        b.pub_fast ^= IEC_SRQ;
+                        b.pub_fast_d = b.fast_out_b;
+                        if self.verbose > 0 {
+                            eprintln!("psd2sim {:12.5} ms: Fast Serial RP -> {:02x}", t as f64 / 1e9, b.fast_out_b);
+                        }
+                    }
+                }
+                b.fast_srq_prev = srq;
                 if pulled(out, oe, o[0]) { p |= IEC_CLK; }
-                if pulled(out, oe, o[1]) { p |= IEC_DATA; }
+                if data && !b.fast_out_on { p |= IEC_DATA; }
                 if pulled(out, oe, o[2]) { p |= IEC_ATN; }
-                if pulled(out, oe, o[3]) { p |= IEC_SRQ; }
+                p |= b.pub_fast;
+                d = b.pub_fast_d;
                 if pulled(out, oe, o[4]) { p |= IEC_RESET; }
             }
             if !b.pub_valid || p != b.pub_pull || d != b.pub_data {
@@ -491,6 +631,7 @@ fn main() {
         eprintln!("psd2sim: PSRAM {} MB an QMI-CS1", mb);
     }
     let mut emu = builder.build().expect("Emulator");
+    trace_init(&mut emu);
     emu.load_bootrom(&bootrom);
     emu.load_flash(&fw);
     emu.reset();
@@ -601,6 +742,8 @@ fn main() {
         br.bus.push(Bus {
             sl, slot, iec, off: 0, pub_pull: 0, pub_data: 0, pub_valid: false,
             ext_pull: 0, ext_data: 0, last_ext: 0, warn_peek: 0, pend: Default::default(),
+            fast_in: Default::default(), fast_out_on: false, fast_out_n: 0, fast_out_b: 0,
+            fast_srq_prev: false, pub_fast: 0, pub_fast_d: 0,
         });
     }
     eprintln!("psd2sim: {} ({} Bytes) an {}", args[0], fw.len(), args[1..].join(" + "));
@@ -709,6 +852,14 @@ fn main() {
                         break;
                     }
                     b.pend.pop_front();
+                    if b.iec && (l ^ b.ext_pull) & IEC_SRQ != 0 {
+                        // Fast-Serial-Byte vom Laufwerk: als 8 SRQ-Takte ausgeben
+                        let st = b.fast_in.back().map(|e| e.0 + 8 * FS_BIT_PS).unwrap_or(0).max(at);
+                        b.fast_in.push_back((st, d));
+                        if verbose > 0 {
+                            eprintln!("psd2sim {:12.5} ms: Fast Serial Laufwerk -> {:02x}", at as f64 / 1e9, d);
+                        }
+                    }
                     if l != b.ext_pull || d != b.ext_data {
                         b.ext_pull = l;
                         b.ext_data = d;
@@ -716,7 +867,7 @@ fn main() {
                     }
                 }
             }
-            if chg {
+            if chg || br.bus.iter().any(|b| !b.fast_in.is_empty()) {
                 br.apply(&mut emu, t);
             }
             let n = if emu.core(0).regs.primask != 0 { step as u64 } else { coarse };
