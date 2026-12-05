@@ -84,3 +84,105 @@ pub extern "C" fn psdpanel_key_mv(keys: u8) -> u32 {
 pub extern "C" fn psdpanel_io_iec() -> u8 {
     with(|c| c.link.io_iec() as u8, 1)
 }
+
+// ------------------------------------------------------------------------
+// Bedienfeld als Objekt (je Knoten eines, fuer libpsdnode). Die globalen
+// Funktionen oben bleiben fuer aeltere Benutzer.
+
+/// Ein Bedienfeld: LCD, Tasten, LEDs, ATtiny25 und DS3231
+pub struct PanelObj {
+    link: Link,
+    i2c: I2cDev,
+}
+
+/// Bedienfeld anlegen. port 0 = ohne Webseite; hold: Tasten ab Start oder
+/// NULL; rtc_epoch: DS3231 ab diesem Zeitpunkt (Unix-Sekunden, Ortszeit)
+/// in simulierter Zeit, 0 = Uhr des Rechners
+#[no_mangle]
+pub extern "C" fn psdpanel_new(port: u16, hold: *const c_char, verbose: u32, rtc_epoch: i64) -> *mut PanelObj {
+    let p = new_panel();
+    crate::set_rtc_start(&p, if rtc_epoch != 0 { Some(rtc_epoch) } else { None });
+    if !hold.is_null() {
+        let h = unsafe { CStr::from_ptr(hold) }.to_string_lossy().into_owned();
+        hold_keys(&p, &h);
+    }
+    if port != 0 {
+        serve(p.clone(), port);
+    }
+    let mut link = Link::new(p.clone());
+    link.dump = false;              // Anzeige geht ueber psdpanel_text an den Host
+    Box::into_raw(Box::new(PanelObj { link, i2c: I2cDev::new(p, verbose) }))
+}
+
+#[no_mangle]
+pub extern "C" fn psdpanel_free(o: *mut PanelObj) {
+    if !o.is_null() {
+        drop(unsafe { Box::from_raw(o) });
+    }
+}
+
+fn obj<'a>(o: *mut PanelObj) -> Option<&'a mut PanelObj> {
+    unsafe { o.as_mut() }
+}
+
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_lcd_pins(o: *mut PanelObj, e: u8, rs: u8, nib: u8) {
+    if let Some(o) = obj(o) { o.link.lcd_pins(e != 0, rs != 0, nib) }
+}
+
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_leds(o: *mut PanelObj, l: u8) {
+    if let Some(o) = obj(o) { o.link.leds(l) }
+}
+
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_i2c_start(o: *mut PanelObj, addr: u8, read: u8) -> u8 {
+    obj(o).map(|o| o.i2c.start(addr, read != 0) as u8).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_i2c_write(o: *mut PanelObj, byte: u8) -> u8 {
+    obj(o).map(|o| o.i2c.write(byte) as u8).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_i2c_read(o: *mut PanelObj) -> u8 {
+    obj(o).map(|o| o.i2c.read()).unwrap_or(0xff)
+}
+
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_i2c_stop(o: *mut PanelObj) {
+    if let Some(o) = obj(o) { o.i2c.stop() }
+}
+
+/// jede simulierte Millisekunde; liefert die Tasten (Bit 0 SEL, 1 NEXT, 2 PREV)
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_tick(o: *mut PanelObj, sim_ms: f64) -> u8 {
+    obj(o).map(|o| { o.link.tick(sim_ms); o.link.keys() }).unwrap_or(0)
+}
+
+/// Anzeige als UTF-8 (4 Zeilen, '\n' dazwischen) nach buf, mit 0 am Ende;
+/// Rueckgabe: Laenge ohne die 0 (abgeschnitten auf len - 1)
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_text(o: *mut PanelObj, buf: *mut c_char, len: usize) -> usize {
+    let Some(o) = obj(o) else { return 0 };
+    if buf.is_null() || len == 0 { return 0; }
+    let t = o.link.p.lock().unwrap().lcd.text();
+    let mut b = t.as_bytes();
+    if b.len() > len - 1 {
+        let mut n = len - 1;
+        while n > 0 && !t.is_char_boundary(n) { n -= 1; }
+        b = &b[..n];
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(b.as_ptr(), buf as *mut u8, b.len());
+        *buf.add(b.len()) = 0;
+    }
+    b.len()
+}
+
+/// ATtiny25-Register IO_IEC (Freigabe des IEC-Ports J4)
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_io_iec(o: *mut PanelObj) -> u8 {
+    obj(o).map(|o| o.link.io_iec() as u8).unwrap_or(1)
+}

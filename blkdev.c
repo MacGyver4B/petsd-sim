@@ -40,85 +40,94 @@
 #define IDLE_MS     300             /* so lange Ruhe, dann leeren */
 #define RA_BLOCKS   64              /* Vorauslesen: 32 KB je Lesezugriff */
 
-static const char *prefix = "blkdev";
-static int told_r, told_w;
-static int is_dev;          /* Laufwerk statt Datei */
-static int gone;            /* Laufwerk entfernt (endgueltig) */
+struct blkdev {
+    const char *prefix;
+    int told_r, told_w;
+    int is_dev;             /* Laufwerk statt Datei */
+    int gone;               /* Laufwerk entfernt (endgueltig) */
+    uint8_t *rbuf;          /* RUN_MAX * 512, auf 4096 ausgerichtet */
+    uint8_t *ra_buf;        /* RA_BLOCKS * 512, ausgerichtet */
+    uint8_t *probe;         /* 512, ausgerichtet */
+    uint64_t ra_start, ra_n;            /* Bloecke im Vorlesepuffer */
+    uint64_t total_blocks;
+    uint64_t c_blk[CACHE_SLOTS];
+    uint8_t c_used[CACHE_SLOTS];
+    int idx[CACHE_SLOTS];
+    uint8_t *c_data;
+    int c_count;
+    uint64_t last_write_ms, next_check;
+    int fails;
+#ifdef _WIN32
+    void *h;                /* HANDLE */
+#else
+    int fd;
+#endif
+};
 
-static uint8_t rbuf[RUN_MAX * 512] __attribute__((aligned(4096)));
-
-static uint8_t ra_buf[RA_BLOCKS * 512] __attribute__((aligned(4096)));
-static uint64_t ra_start, ra_n;     /* Bloecke im Vorlesepuffer */
-static uint64_t total_blocks;
-
-static uint64_t c_blk[CACHE_SLOTS];
-static uint8_t c_used[CACHE_SLOTS];
-static uint8_t *c_data;
-static int c_count;
-static uint64_t last_write_ms;
-
-void blk_set_prefix(const char *p) { prefix = p; }
-
-static void set_gone(void)
+static void set_gone(blkdev_t *b)
 {
-    if (!gone) {
-        gone = 1;
+    if (!b->gone) {
+        b->gone = 1;
         fprintf(stderr, "%s: Karte entfernt (Laufwerk antwortet nicht mehr) - "
-                "zum Wiedereinbinden die Simulation neu starten\n", prefix);
-        if (c_count) {
-            fprintf(stderr, "%s: %d gepufferte Bloecke nicht mehr geschrieben\n", prefix, c_count);
+                "zum Wiedereinbinden die Simulation neu starten\n", b->prefix);
+        if (b->c_count) {
+            fprintf(stderr, "%s: %d gepufferte Bloecke nicht mehr geschrieben\n", b->prefix, b->c_count);
         }
-        memset(c_used, 0, sizeof c_used);
-        c_count = 0;
+        memset(b->c_used, 0, sizeof b->c_used);
+        b->c_count = 0;
     }
 }
 
 #ifdef _WIN32
 #include <windows.h>
 #include <winioctl.h>
+#include <malloc.h>
 
-static HANDLE h = INVALID_HANDLE_VALUE;
+static void *amalloc(size_t n) { return _aligned_malloc(n, 4096); }
+static void afree(void *p) { _aligned_free(p); }
 
 static uint64_t now_ms(void) { return GetTickCount64(); }
 
-static void werr(const char *what, DWORD e)
+static void werr(blkdev_t *b, const char *what, DWORD e)
 {
     char msg[256];
     msg[0] = 0;
     FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, e, 0,
                    msg, sizeof msg, NULL);
     msg[strcspn(msg, "\r\n")] = 0;
-    fprintf(stderr, "%s: %s: Fehler %lu (%s)\n", prefix, what, (unsigned long)e, msg);
+    fprintf(stderr, "%s: %s: Fehler %lu (%s)\n", b->prefix, what, (unsigned long)e, msg);
 }
 
-static int sys_open(const char *path, uint64_t *blocks)
+static int sys_open(blkdev_t *b, const char *path, uint64_t *blocks)
 {
     LARGE_INTEGER sz;
     GET_LENGTH_INFORMATION li;
     DWORD n;
+    HANDLE h;
 
+    b->h = INVALID_HANDLE_VALUE;
     h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                     NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) {
-        werr(path, GetLastError());
+        werr(b, path, GetLastError());
         return -1;
     }
     if (GetFileSizeEx(h, &sz)) {
         *blocks = (uint64_t)sz.QuadPart / 512;
     } else if (DeviceIoControl(h, IOCTL_DISK_GET_LENGTH_INFO, NULL, 0, &li, sizeof li, &n, NULL)) {
         *blocks = (uint64_t)li.Length.QuadPart / 512;
-        is_dev = 1;
+        b->is_dev = 1;
     } else {
-        werr(path, GetLastError());
+        werr(b, path, GetLastError());
         CloseHandle(h);
-        h = INVALID_HANDLE_VALUE;
         return -1;
     }
+    b->h = h;
     return 0;
 }
 
-/* buf muss auf 4096 ausgerichtet sein (rbuf) */
-static int raw_rw(uint64_t blk, uint8_t *buf, unsigned n, int wr)
+/* buf muss auf 4096 ausgerichtet sein */
+static int raw_rw(blkdev_t *b, uint64_t blk, uint8_t *buf, unsigned n, int wr)
 {
     OVERLAPPED ov;
     DWORD got = 0, len = n * 512;
@@ -127,15 +136,15 @@ static int raw_rw(uint64_t blk, uint8_t *buf, unsigned n, int wr)
     memset(&ov, 0, sizeof ov);
     ov.Offset = (DWORD)(blk * 512);
     ov.OffsetHigh = (DWORD)((blk * 512) >> 32);
-    ok = wr ? WriteFile(h, buf, len, &got, &ov) : ReadFile(h, buf, len, &got, &ov);
+    ok = wr ? WriteFile((HANDLE)b->h, buf, len, &got, &ov) : ReadFile((HANDLE)b->h, buf, len, &got, &ov);
     if (!ok || got != len) {
         DWORD e = GetLastError();
-        int *told = wr ? &told_w : &told_r;
+        int *told = wr ? &b->told_w : &b->told_r;
         if (!*told) {
             char what[64];
             snprintf(what, sizeof what, "%s Block %llu", wr ? "Schreiben" : "Lesen",
                      (unsigned long long)blk);
-            werr(what, e);
+            werr(b, what, e);
             *told = 1;
         }
         return -1;
@@ -143,18 +152,18 @@ static int raw_rw(uint64_t blk, uint8_t *buf, unsigned n, int wr)
     return 0;
 }
 
-static int dev_check(void)
+static int dev_check(blkdev_t *b)
 {
     DWORD n;
-    return DeviceIoControl(h, IOCTL_STORAGE_CHECK_VERIFY2, NULL, 0, NULL, 0, &n, NULL) ? 0 : -1;
+    return DeviceIoControl((HANDLE)b->h, IOCTL_STORAGE_CHECK_VERIFY2, NULL, 0, NULL, 0, &n, NULL) ? 0 : -1;
 }
 
-static void sys_close(void)
+static void sys_close(blkdev_t *b)
 {
-    if (h != INVALID_HANDLE_VALUE) {
-        FlushFileBuffers(h);
-        CloseHandle(h);
-        h = INVALID_HANDLE_VALUE;
+    if (b->h != INVALID_HANDLE_VALUE) {
+        FlushFileBuffers((HANDLE)b->h);
+        CloseHandle((HANDLE)b->h);
+        b->h = INVALID_HANDLE_VALUE;
     }
 }
 
@@ -169,7 +178,12 @@ static void sys_close(void)
 #include <linux/fs.h>
 #endif
 
-static int fd = -1;
+static void *amalloc(size_t n)
+{
+    void *p = NULL;
+    return posix_memalign(&p, 4096, n) ? NULL : p;
+}
+static void afree(void *p) { free(p); }
 
 static uint64_t now_ms(void)
 {
@@ -178,36 +192,36 @@ static uint64_t now_ms(void)
     return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
 
-static int sys_open(const char *path, uint64_t *blocks)
+static int sys_open(blkdev_t *b, const char *path, uint64_t *blocks)
 {
     off_t end;
     struct stat st;
 
-    fd = open(path, O_RDWR);
-    if (fd < 0) {
-        fprintf(stderr, "%s: %s: %s\n", prefix, path, strerror(errno));
+    b->fd = open(path, O_RDWR);
+    if (b->fd < 0) {
+        fprintf(stderr, "%s: %s: %s\n", b->prefix, path, strerror(errno));
         return -1;
     }
-    end = lseek(fd, 0, SEEK_END);     /* auch fuer Blockgeraete unter Linux */
+    end = lseek(b->fd, 0, SEEK_END);     /* auch fuer Blockgeraete unter Linux */
     if (end <= 0) {
-        fprintf(stderr, "%s: %s: Groesse nicht ermittelbar\n", prefix, path);
-        close(fd);
-        fd = -1;
+        fprintf(stderr, "%s: %s: Groesse nicht ermittelbar\n", b->prefix, path);
+        close(b->fd);
+        b->fd = -1;
         return -1;
     }
     *blocks = (uint64_t)end / 512;
-    is_dev = fstat(fd, &st) == 0 && S_ISBLK(st.st_mode);
+    b->is_dev = fstat(b->fd, &st) == 0 && S_ISBLK(st.st_mode);
     return 0;
 }
 
-static int raw_rw(uint64_t blk, uint8_t *buf, unsigned n, int wr)
+static int raw_rw(blkdev_t *b, uint64_t blk, uint8_t *buf, unsigned n, int wr)
 {
     size_t len = (size_t)n * 512;
-    ssize_t r = wr ? pwrite(fd, buf, len, (off_t)(blk * 512)) : pread(fd, buf, len, (off_t)(blk * 512));
+    ssize_t r = wr ? pwrite(b->fd, buf, len, (off_t)(blk * 512)) : pread(b->fd, buf, len, (off_t)(blk * 512));
     if (r != (ssize_t)len) {
-        int *told = wr ? &told_w : &told_r;
+        int *told = wr ? &b->told_w : &b->told_r;
         if (!*told) {
-            fprintf(stderr, "%s: %s Block %llu: %s\n", prefix, wr ? "Schreiben" : "Lesen",
+            fprintf(stderr, "%s: %s Block %llu: %s\n", b->prefix, wr ? "Schreiben" : "Lesen",
                     (unsigned long long)blk, strerror(errno));
             *told = 1;
         }
@@ -216,155 +230,200 @@ static int raw_rw(uint64_t blk, uint8_t *buf, unsigned n, int wr)
     return 0;
 }
 
-static int dev_check(void)
+static int dev_check(blkdev_t *b)
 {
 #ifdef __linux__
     uint64_t sz = 0;
-    if (ioctl(fd, BLKGETSIZE64, &sz) != 0 || sz == 0) return -1;
+    if (ioctl(b->fd, BLKGETSIZE64, &sz) != 0 || sz == 0) return -1;
+#else
+    (void)b;
 #endif
     return 0;
 }
 
-static void sys_close(void)
+static void sys_close(blkdev_t *b)
 {
-    if (fd >= 0) {
-        fsync(fd);
-        close(fd);
-        fd = -1;
+    if (b->fd >= 0) {
+        fsync(b->fd);
+        close(b->fd);
+        b->fd = -1;
     }
 }
 #endif
 
 /* ----------------------------- Schreibpuffer ----------------------------- */
 
-static int slot_of(uint64_t blk, int insert)
+static int slot_of(blkdev_t *b, uint64_t blk, int insert)
 {
     unsigned i = (unsigned)((blk * 2654435761u) & (CACHE_SLOTS - 1));
-    while (c_used[i]) {
-        if (c_blk[i] == blk) return (int)i;
+    while (b->c_used[i]) {
+        if (b->c_blk[i] == blk) return (int)i;
         i = (i + 1) & (CACHE_SLOTS - 1);
     }
     if (!insert) return -1;
-    c_used[i] = 1;
-    c_blk[i] = blk;
-    c_count++;
+    b->c_used[i] = 1;
+    b->c_blk[i] = blk;
+    b->c_count++;
     return (int)i;
 }
 
-static int cmp_slot(const void *a, const void *b)
+/* Einfuegesortierung der Plaetze nach Blocknummer (qsort hat keinen
+   Kontextzeiger); hoechstens CACHE_MAX Eintraege, fast immer wenige */
+static void sort_idx(blkdev_t *b, int n)
 {
-    uint64_t x = c_blk[*(const int *)a], y = c_blk[*(const int *)b];
-    return x < y ? -1 : x > y;
+    int i, j;
+    for (i = 1; i < n; i++) {
+        int v = b->idx[i];
+        uint64_t k = b->c_blk[v];
+        for (j = i; j > 0 && b->c_blk[b->idx[j - 1]] > k; j--)
+            b->idx[j] = b->idx[j - 1];
+        b->idx[j] = v;
+    }
 }
 
-static void flush(void)
+static void flush(blkdev_t *b)
 {
-    static int idx[CACHE_SLOTS];
     int n = 0, i, j;
 
-    if (!c_count) return;
+    if (!b->c_count) return;
     for (i = 0; i < CACHE_SLOTS; i++)
-        if (c_used[i]) idx[n++] = i;
-    qsort(idx, (size_t)n, sizeof idx[0], cmp_slot);
-    for (i = 0; i < n && !gone; i = j) {
-        uint64_t start = c_blk[idx[i]];
-        for (j = i; j < n && j - i < RUN_MAX && c_blk[idx[j]] == start + (uint64_t)(j - i); j++)
-            memcpy(rbuf + (size_t)(j - i) * 512, c_data + (size_t)idx[j] * 512, 512);
-        raw_rw(start, rbuf, (unsigned)(j - i), 1);
+        if (b->c_used[i]) b->idx[n++] = i;
+    sort_idx(b, n);
+    for (i = 0; i < n && !b->gone; i = j) {
+        uint64_t start = b->c_blk[b->idx[i]];
+        for (j = i; j < n && j - i < RUN_MAX && b->c_blk[b->idx[j]] == start + (uint64_t)(j - i); j++)
+            memcpy(b->rbuf + (size_t)(j - i) * 512, b->c_data + (size_t)b->idx[j] * 512, 512);
+        raw_rw(b, start, b->rbuf, (unsigned)(j - i), 1);
     }
-    memset(c_used, 0, sizeof c_used);
-    c_count = 0;
+    memset(b->c_used, 0, sizeof b->c_used);
+    b->c_count = 0;
     /* Der Vorlesepuffer kann Bloecke enthalten, die beim Vorlesen noch
        ungeschrieben im Schreibpuffer lagen (also mit altem Inhalt von der
        Karte gelesen wurden). Bisher deckte der Schreibpuffer sie ab; nach dem
        Leeren wuerde der alte Inhalt sichtbar. Daher verwerfen. */
-    ra_n = 0;
+    b->ra_n = 0;
 }
 
-/* -------------------------------- Schnittstelle -------------------------------- */
+/* ------------------------- Schnittstelle (Instanz) ------------------------- */
 
-int blk_open(const char *path, uint64_t *blocks)
+blkdev_t *blkdev_open(const char *path, uint64_t *blocks, const char *prefix)
 {
-    c_data = malloc((size_t)CACHE_SLOTS * 512);
-    if (!c_data) {
-        fprintf(stderr, "%s: kein Speicher fuer den Schreibpuffer\n", prefix);
-        return -1;
+    blkdev_t *b = calloc(1, sizeof *b);
+    if (!b) return NULL;
+    b->prefix = prefix ? prefix : "blkdev";
+#ifdef _WIN32
+    b->h = INVALID_HANDLE_VALUE;
+#else
+    b->fd = -1;
+#endif
+    b->c_data = malloc((size_t)CACHE_SLOTS * 512);
+    b->rbuf = amalloc((size_t)RUN_MAX * 512);
+    b->ra_buf = amalloc((size_t)RA_BLOCKS * 512);
+    b->probe = amalloc(512);
+    if (!b->c_data || !b->rbuf || !b->ra_buf || !b->probe) {
+        fprintf(stderr, "%s: kein Speicher fuer die Puffer\n", b->prefix);
+        blkdev_close(b);
+        return NULL;
     }
-    if (sys_open(path, blocks)) return -1;
-    total_blocks = *blocks;
-    return 0;
+    if (sys_open(b, path, blocks)) {
+        blkdev_close(b);
+        return NULL;
+    }
+    b->total_blocks = *blocks;
+    return b;
 }
 
-int blk_read(uint64_t blk, uint8_t *d)
+int blkdev_read(blkdev_t *b, uint64_t blk, uint8_t *d)
 {
     int s;
-    if (gone) return -1;
-    if ((s = slot_of(blk, 0)) >= 0) {
-        memcpy(d, c_data + (size_t)s * 512, 512);
+    if (b->gone) return -1;
+    if ((s = slot_of(b, blk, 0)) >= 0) {
+        memcpy(d, b->c_data + (size_t)s * 512, 512);
         return 0;
     }
-    if (blk >= ra_start && blk < ra_start + ra_n) {
-        memcpy(d, ra_buf + (size_t)(blk - ra_start) * 512, 512);
+    if (blk >= b->ra_start && blk < b->ra_start + b->ra_n) {
+        memcpy(d, b->ra_buf + (size_t)(blk - b->ra_start) * 512, 512);
         return 0;
     }
     {
-        uint64_t n = total_blocks > blk ? total_blocks - blk : 1;
+        uint64_t n = b->total_blocks > blk ? b->total_blocks - blk : 1;
         if (n > RA_BLOCKS) n = RA_BLOCKS;
-        ra_n = 0;
-        if (raw_rw(blk, ra_buf, (unsigned)n, 0)) {
-            if (n == 1 || raw_rw(blk, ra_buf, 1, 0)) return -1;   /* Ende/Fehler: einzeln */
+        b->ra_n = 0;
+        if (raw_rw(b, blk, b->ra_buf, (unsigned)n, 0)) {
+            if (n == 1 || raw_rw(b, blk, b->ra_buf, 1, 0)) return -1;   /* Ende/Fehler: einzeln */
             n = 1;
         }
-        ra_start = blk;
-        ra_n = n;
+        b->ra_start = blk;
+        b->ra_n = n;
     }
-    memcpy(d, ra_buf, 512);
+    memcpy(d, b->ra_buf, 512);
     return 0;
 }
 
-int blk_write(uint64_t blk, const uint8_t *d)
+int blkdev_write(blkdev_t *b, uint64_t blk, const uint8_t *d)
 {
     int s;
-    if (gone) return -1;
-    if (c_count >= CACHE_MAX && slot_of(blk, 0) < 0) flush();
-    s = slot_of(blk, 1);
-    memcpy(c_data + (size_t)s * 512, d, 512);
-    if (blk >= ra_start && blk < ra_start + ra_n)        /* Vorlesepuffer aktuell halten */
-        memcpy(ra_buf + (size_t)(blk - ra_start) * 512, d, 512);
-    last_write_ms = now_ms();
+    if (b->gone) return -1;
+    if (b->c_count >= CACHE_MAX && slot_of(b, blk, 0) < 0) flush(b);
+    s = slot_of(b, blk, 1);
+    memcpy(b->c_data + (size_t)s * 512, d, 512);
+    if (blk >= b->ra_start && blk < b->ra_start + b->ra_n)        /* Vorlesepuffer aktuell halten */
+        memcpy(b->ra_buf + (size_t)(blk - b->ra_start) * 512, d, 512);
+    b->last_write_ms = now_ms();
     return 0;
 }
 
-int blk_present(void)
+int blkdev_present(blkdev_t *b)
 {
-    static uint64_t next_check;
     uint64_t t;
 
-    if (gone) return 0;
-    if (!c_count && !is_dev) return 1;
+    if (b->gone) return 0;
+    if (!b->c_count && !b->is_dev) return 1;
     t = now_ms();
-    if (c_count && t - last_write_ms >= IDLE_MS) flush();
-    if (is_dev && t >= next_check) {
+    if (b->c_count && t - b->last_write_ms >= IDLE_MS) flush(b);
+    if (b->is_dev && t >= b->next_check) {
         /* erst nach drei Fehlschlaegen in Folge (1,5 s) als gezogen werten:
            ein ausgelasteter Stick antwortet auch mal nicht */
-        static int fails;
-        next_check = t + 500;
-        if (dev_check() == 0) {
-            fails = 0;
+        b->next_check = t + 500;
+        if (dev_check(b) == 0) {
+            b->fails = 0;
         } else {
             /* Abfrage gescheitert (Windows beantwortet sie bei einem
                ausgelasteten Stick nicht immer): mit einem echten Lesezugriff
                gegenpruefen - ein vorhandener Stick liefert den Sektor */
-            static uint8_t probe[512] __attribute__((aligned(4096)));
-            fails = raw_rw(0, probe, 1, 0) ? fails + 1 : 0;
+            b->fails = raw_rw(b, 0, b->probe, 1, 0) ? b->fails + 1 : 0;
         }
-        if (fails >= 3) set_gone();
+        if (b->fails >= 3) set_gone(b);
     }
-    return !gone;
+    return !b->gone;
 }
 
-void blk_close(void)
+void blkdev_close(blkdev_t *b)
 {
-    flush();
-    sys_close();
+    if (!b) return;
+    flush(b);
+    sys_close(b);
+    free(b->c_data);
+    afree(b->rbuf);
+    afree(b->ra_buf);
+    afree(b->probe);
+    free(b);
 }
+
+/* ------------------ alte Schnittstelle (eine Karte je Prozess) ------------------ */
+
+static blkdev_t *dflt;
+static const char *dflt_prefix = "blkdev";
+
+void blk_set_prefix(const char *p) { dflt_prefix = p; if (dflt) dflt->prefix = p; }
+
+int blk_open(const char *path, uint64_t *blocks)
+{
+    dflt = blkdev_open(path, blocks, dflt_prefix);
+    return dflt ? 0 : -1;
+}
+
+int blk_read(uint64_t blk, uint8_t *d) { return dflt ? blkdev_read(dflt, blk, d) : -1; }
+int blk_write(uint64_t blk, const uint8_t *d) { return dflt ? blkdev_write(dflt, blk, d) : -1; }
+int blk_present(void) { return dflt ? blkdev_present(dflt) : 0; }
+void blk_close(void) { blkdev_close(dflt); dflt = NULL; }

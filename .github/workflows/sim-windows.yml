@@ -1,6 +1,6 @@
 name: sim - Windows build
 
-# Simulation fuer Windows ohne WSL: petsdsim.exe (petSD+, simavr 1.8),
+# Simulation fuer Windows ohne WSL: petsdsim.exe (petSD+, simavr-Fork),
 # psd2sim.exe (petSD2, picoem), dazu die petSD+-Firmware (AVR) und das
 # Startskript. xpet kommt aus VICE-LRE-SIMLINK ("simlink - Windows GTK3 build").
 # Nur von Hand starten.

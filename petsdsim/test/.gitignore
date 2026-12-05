@@ -1,2 +1,6 @@
 inttest
 intfw.elf
+nodetest
+nodefw.elf
+nodefw-tag.elf
+node.img

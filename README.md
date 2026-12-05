@@ -132,7 +132,7 @@ also needs `libevdev-dev`. Then:
 ```
 (cd psdpanel && cargo build --release)     # front panel, used by both
 (cd psd2sim  && cargo build --release)     # petSD2 simulator
-(cd petsdsim && make)                      # petSD+ simulator, builds simavr first
+(cd petsdsim && make)                      # petSD+ simulator + libpsdnode.a, builds simavr first
 ```
 
 petsdsim uses simavr from the submodule `simavr`: the fork
@@ -144,10 +144,17 @@ clearing it). After pulling: `git submodule sync && git submodule update`.
 To build it you
 need the AVR toolchain and libelf: Debian/Ubuntu/Raspberry Pi OS
 `apt install gcc-avr avr-libc libelf-dev`; macOS `brew tap osx-cross/avr &&
-brew install avr-gcc libelf`. `make SIMAVR=system` uses the simavr of your
-distribution instead (Debian/Ubuntu ship 1.6, `libsimavr-dev`); petsdsim
-works around the known 1.6 bugs, but it lacks the interrupt fix above
-(`make test` in petsdsim shows it), so the bundled one is preferred.
+brew install avr-gcc libelf`. The simavr of your distribution (1.6) is no
+longer supported: it lacks the interrupt fix above.
+
+The petSD+ itself is a library, `petsdsim/libpsdnode.a` with the interface
+`petsdsim/psdnode.h` (one node per handle, time in picoseconds, the host
+calls "run until t", bus, log, probes and display come back as callbacks
+with a timestamp). petsdsim is a thin command line around it (simlink to
+VICE, VCD captures); psd2sim is to become the common device host using the
+same library. The firmware may write log lines and status (`!image name`)
+into a console register (simavr console, see `psdnode.h`); petsdsim prints
+them as `LOG` and `STATUS` lines.
 
 ### Windows
 
@@ -179,7 +186,9 @@ pico/build-emu/petsd2.bin`.
 Tests for the petSD+ simulator:
 
 - `make -C petsdsim test` – checks that the simavr in use fires an
-  interrupt enabled while its flag is set (INT0, PCINT, timer), without a PET.
+  interrupt enabled while its flag is set (INT0, PCINT, timer), and the
+  node interface (console, status lines, reset, stop on output, late bus
+  input, two nodes in one process), without a PET.
 - `petsdsim/test/run-dir60.sh [-k] [firmware.elf]` – DIRECTORY of 60 files
   three times on an 8032, judged by exit code (0 = passed). Firmware older
   than NODISKEMU-pico 5070df3 hits a rare timing window there

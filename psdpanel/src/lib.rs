@@ -292,6 +292,14 @@ pub fn new_panel() -> Panel {
 }
 
 
+/// DS3231-Startzeit setzen (Unix-Sekunden als Ortszeit, laeuft in
+/// simulierter Zeit) bzw. None = Uhr des Rechners. Ersetzt PSD_RTC_START.
+pub fn set_rtc_start(p: &Panel, start: Option<i64>) {
+    let mut s = p.lock().unwrap();
+    s.rtc.start = start;
+    s.rtc.offset = 0;
+}
+
 /// "6000:NEXT:200,8000:SEL:300" -> [(6000, NEXT, 200), (8000, SEL, 300)]
 fn parse_script(s: &str) -> Vec<(f64, u8, f64)> {
     let mut v: Vec<(f64, u8, f64)> = s.split(',').filter_map(|e| {

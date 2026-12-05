@@ -1,2 +1,3 @@
 petsdsim
 *.o
+libpsdnode.a
