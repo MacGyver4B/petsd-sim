@@ -41,7 +41,11 @@ pub struct Lcd {
     to_cg: bool,
     inc: bool,
     pub on: bool,
+    /// Cursor an (Unterstrich oder Blinken), wie bisher
     pub cursor: bool,
+    /// Display-Control getrennt: C (Unterstrich) und B (Blinkblock)
+    pub cur_line: bool,
+    pub cur_blink: bool,
     pub writes: u64,
     /// ROM-Code des Zeichensatzes: false = A00 (Vorgabe), true = A02
     pub a02: bool,
@@ -51,7 +55,7 @@ impl Lcd {
     pub fn new() -> Self {
         Lcd {
             ddram: [b' '; 128], cgram: [0; 64], four_bit: false, high: None, addr: 0,
-            to_cg: false, inc: true, on: false, cursor: false, writes: 0,
+            to_cg: false, inc: true, on: false, cursor: false, cur_line: false, cur_blink: false, writes: 0,
             a02: std::env::var("PSD2_LCDROM").map(|v| v.eq_ignore_ascii_case("A02")).unwrap_or(false),
         }
     }
@@ -98,6 +102,8 @@ impl Lcd {
         } else if v & 0x08 != 0 {
             self.on = v & 0x04 != 0;
             self.cursor = v & 0x03 != 0;
+            self.cur_line = v & 0x02 != 0;
+            self.cur_blink = v & 0x01 != 0;
         } else if v & 0x04 != 0 {
             self.inc = v & 0x02 != 0;
         } else if v & 0x02 != 0 {
@@ -122,6 +128,17 @@ impl Lcd {
     /// Cursorposition (Zeile, Spalte), wenn der Cursor an ist
     pub fn cursor_pos(&self) -> Option<(usize, usize)> {
         if !self.cursor || self.to_cg {
+            return None;
+        }
+        let a = self.addr as usize;
+        [0x00usize, 0x40, 0x14, 0x54].iter().position(|&b| a >= b && a < b + 20)
+            .map(|y| (y, a - [0x00usize, 0x40, 0x14, 0x54][y]))
+    }
+
+    /// Position der Adresse (Zeile, Spalte) im sichtbaren 20x4-Bereich,
+    /// unabhaengig davon, ob der Cursor an ist; None im CGRAM oder ausserhalb
+    pub fn addr_pos(&self) -> Option<(usize, usize)> {
+        if self.to_cg {
             return None;
         }
         let a = self.addr as usize;

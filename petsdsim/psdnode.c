@@ -19,6 +19,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,7 @@ uint8_t  psdpanel_obj_i2c_read(PanelObj *o);
 void     psdpanel_obj_i2c_stop(PanelObj *o);
 uint8_t  psdpanel_obj_tick(PanelObj *o, double sim_ms);
 size_t   psdpanel_obj_text(PanelObj *o, char *buf, size_t len);
+void     psdpanel_obj_cursor(PanelObj *o, int32_t *row, int32_t *col, int32_t *line, int32_t *blink);
 uint32_t psdpanel_key_mv(uint8_t keys);
 
 /* Datenadressen der Ports (I/O + 0x20) */
@@ -134,6 +136,8 @@ struct psdnode {
     uint8_t panel_keys;
     uint32_t host_mv, adc_mv;
     char disp[512];
+    psdnode_cursor_t cur;
+    int disp_valid;
     int i2c_st, i2c_nbit, i2c_addr_phase, i2c_after_addr, i2c_rw, i2c_sel, i2c_ack, i2c_nack;
     uint8_t i2c_sh, i2c_tx;
     int i2c_low, i2c_low_pub, i2c_pscl, i2c_psda;
@@ -154,7 +158,7 @@ uint32_t psdnode_version(void)
 
 const char *psdnode_version_string(void)
 {
-    return "psdnode 1.0 (simavr " PSDNODE_SIMAVR ")";
+    return "psdnode 1.1 (simavr " PSDNODE_SIMAVR ")";
 }
 
 static uint64_t sim_ps(const psdnode_t *n)
@@ -699,12 +703,24 @@ static void panel_step(psdnode_t *n)
         n->panel_keys = k;
         if (!n->host_mv) set_adc(n);
     }
-    if (n->cb.display) {
+    if (n->cb.display || n->cb.display_cursor) {
         char t[sizeof n->disp];
+        int32_t r, c, l, b;
+        psdnode_cursor_t cur;
+        int text_changed;
         psdpanel_obj_text(n->panel, t, sizeof t);
-        if (strcmp(t, n->disp)) {
+        psdpanel_obj_cursor(n->panel, &r, &c, &l, &b);
+        cur.row = r; cur.col = c; cur.line = l; cur.blink = b;
+        text_changed = !n->disp_valid || strcmp(t, n->disp);
+        if (text_changed || memcmp(&cur, &n->cur, sizeof cur)) {
             memcpy(n->disp, t, sizeof t);
-            n->cb.display(n->cb.ctx, psdnode_now(n), n->disp);
+            n->cur = cur;
+            n->disp_valid = 1;
+            if (n->cb.display_cursor) {
+                n->cb.display_cursor(n->cb.ctx, psdnode_now(n), n->disp, &n->cur);
+            } else if (text_changed) {
+                n->cb.display(n->cb.ctx, psdnode_now(n), n->disp);
+            }
         }
     }
 }
@@ -904,13 +920,23 @@ static void err_set(char *err, size_t errlen, const char *fmt, const char *a)
     if (err && errlen) snprintf(err, errlen, fmt, a ? a : "");
 }
 
-psdnode_t *psdnode_new(const psdnode_config_t *cfg, char *err, size_t errlen)
+/* Groesse der Konfiguration in Version 1.0 (bis einschliesslich i2c_stop) */
+#define CFG_SIZE_1_0 (offsetof(psdnode_config_t, cb) + offsetof(psdnode_callbacks_t, display_cursor))
+
+psdnode_t *psdnode_new(const psdnode_config_t *ucfg, char *err, size_t errlen)
 {
     elf_firmware_t fw;
     psdnode_t *n;
     uint16_t con;
+    psdnode_config_t cfgbuf;
+    const psdnode_config_t *cfg = &cfgbuf;
 
-    if (!cfg || cfg->size < sizeof(psdnode_config_t) || !cfg->cb.bus_out || !cfg->cb.log) {
+    /* aeltere Hosts (kleinere size): fehlende Felder sind 0/NULL */
+    memset(&cfgbuf, 0, sizeof cfgbuf);
+    if (ucfg && ucfg->size >= CFG_SIZE_1_0) {
+        memcpy(&cfgbuf, ucfg, ucfg->size < sizeof cfgbuf ? ucfg->size : sizeof cfgbuf);
+    }
+    if (!ucfg || ucfg->size < CFG_SIZE_1_0 || !cfg->cb.bus_out || !cfg->cb.log) {
         err_set(err, errlen, "%sKonfiguration unvollstaendig (size, bus_out, log)", NULL);
         return NULL;
     }

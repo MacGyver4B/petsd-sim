@@ -10,6 +10,7 @@
  * im selben Prozess unabhaengig. Ausgang 0 = alles bestanden.
  */
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include "../psdnode.h"
 
@@ -19,6 +20,9 @@ typedef struct {
     uint8_t lines;
     char image[64];
     uint64_t t_atn;
+    int n_disp;
+    char disp[512];
+    psdnode_cursor_t cur;
 } host_t;
 
 static int fails;
@@ -43,6 +47,15 @@ static void logf_(void *ctx, uint64_t t, psdnode_log_kind_t k, const char *s)
     } else if (k == PSDNODE_LOG_DIAG && strstr(s, "zu spaet")) h->n_late++;
 }
 
+static void disp_cur(void *ctx, uint64_t t, const char *lines, const psdnode_cursor_t *c)
+{
+    host_t *h = ctx;
+    (void)t;
+    h->n_disp++;
+    snprintf(h->disp, sizeof h->disp, "%s", lines);
+    h->cur = *c;
+}
+
 static psdnode_t *mk(host_t *h, const char *fw, const char *card, int verbose)
 {
     psdnode_config_t c;
@@ -58,6 +71,12 @@ static psdnode_t *mk(host_t *h, const char *fw, const char *card, int verbose)
     c.cb.ctx = h;
     c.cb.bus_out = bus_out;
     c.cb.log = logf_;
+    if (verbose) {                      /* Knoten A: Bedienfeld mit Cursor */
+        c.panel = 1;
+        c.cb.display_cursor = disp_cur;
+    } else {                            /* Knoten B: Host mit psdnode.h 1.0 */
+        c.size = (uint32_t)(offsetof(psdnode_config_t, cb) + offsetof(psdnode_callbacks_t, display_cursor));
+    }
     n = psdnode_new(&c, err, sizeof err);
     if (!n) printf("  psdnode_new: %s\n", err);
     else psdnode_bus_in(n, c.start_ps, 0, 0);     /* Bus frei, wie ein Host */
@@ -94,14 +113,25 @@ int main(int argc, char **argv)
     CHECK(a.n_hallo == 1 && a.n_image == 1 && !strcmp(a.image, "t0.d64"),
           "Konsole feste Adresse (hallo %d, image %d '%s')", a.n_hallo, a.n_image, a.image);
     CHECK(b.n_hallo == 1 && b.n_image == 1, "Konsole aus dem ELF (hallo %d, image %d)", b.n_hallo, b.n_image);
+    psdnode_run_until(na, 2 * MS, 0, NULL);      /* Bedienfeld: je ms */
+    CHECK(a.n_disp >= 1 && a.disp[0] == 'A' && a.cur.row == 1 && a.cur.col == 5 && a.cur.line && a.cur.blink,
+          "display_cursor (n %d, '%c', Zeile %d Spalte %d, C %d B %d)", a.n_disp, a.disp[0],
+          a.cur.row, a.cur.col, a.cur.line, a.cur.blink);
 
-    /* ATN fuer A ab 1,5 ms: STOP_ON_OUTPUT muss nach dem NDAC-Ziehen zurueckkehren */
-    psdnode_bus_in(na, 1500 * 1000000ULL, PSDNODE_IEEE_ATN, 0);
+    int n_disp_vor = a.n_disp;
+    /* ATN fuer A ab 2,5 ms: STOP_ON_OUTPUT muss nach dem NDAC-Ziehen zurueckkehren */
+    psdnode_bus_in(na, 2500 * 1000000ULL, PSDNODE_IEEE_ATN, 0);
     st = psdnode_run_until(na, 3 * MS, PSDNODE_STOP_ON_OUTPUT, &now);
     CHECK(st == PSDNODE_OUTPUT, "STOP_ON_OUTPUT (Status %d)", st);
-    CHECK((a.lines & PSDNODE_IEEE_NDAC) && now >= 1500 * 1000000ULL && now < 1510 * 1000000ULL,
+    CHECK((a.lines & PSDNODE_IEEE_NDAC) && now >= 2500 * 1000000ULL && now < 2510 * 1000000ULL,
           "NDAC nach ATN (Leitungen %02x, Zeit %.3f us)", a.lines, now / 1e6);
     CHECK(b.n_atn == 0 && !(b.lines & PSDNODE_IEEE_NDAC), "B unberuehrt");
+
+    psdnode_run_until(na, 3500 * 1000000ULL, 0, NULL);
+    CHECK(a.n_disp == n_disp_vor + 1 && a.disp[0] == 'A' && !a.cur.line && !a.cur.blink,
+          "display_cursor bei reiner Cursoraenderung (n %d -> %d, C %d B %d)", n_disp_vor, a.n_disp,
+          a.cur.line, a.cur.blink);
+    CHECK(b.n_disp == 0, "B (1.0-Konfiguration) ohne Anzeige-Rueckruf");
 
     /* B hinkt: Eingang in der Vergangenheit -> sofort, ohne Meldung (verbose 0) */
     psdnode_run_until(nb, 2 * MS, 0, NULL);

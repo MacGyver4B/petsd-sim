@@ -1,6 +1,7 @@
 /*
  * psdnode.h - petSD+ (NODISKEMU auf ATmega1284P in simavr) als Knoten
  *
+ * Version 1.1 (5.12.2026): Rueckruf display_cursor (Anzeige mit Cursor).
  * Version 1.0 (5.12.2026), freigegeben von der Hauptunterhaltung
  * (docufolder petsd-sim/geraete-schnittstelle.md). Benutzer: petsdsim
  * (Kommandozeile, simlink) und psd2sim als gemeinsamer Gerätehost.
@@ -41,12 +42,12 @@ extern "C" {
 /* Hauptversion wechselt bei inkompatibler Änderung, Nebenversion bei
    Erweiterung (neue Felder am Ende der Strukturen, neue Funktionen). */
 #define PSDNODE_VERSION_MAJOR 1
-#define PSDNODE_VERSION_MINOR 0
+#define PSDNODE_VERSION_MINOR 1
 
 /* (major << 16) | minor der gelinkten Bibliothek. Der Host prüft major. */
 uint32_t psdnode_version(void);
 
-/* Kurztext für Logs, z. B. "psdnode 1.0 (simavr 1.8 + MacGyver4B)" */
+/* Kurztext für Logs, z. B. "psdnode 1.1 (simavr 9cbe353)" */
 const char *psdnode_version_string(void);
 
 /* ------------------------------------------------------------ Bus (IEEE) */
@@ -100,6 +101,16 @@ typedef enum {
     PSDNODE_PROBE_COUNT
 } psdnode_probe_t;
 
+/* Cursor des LCD (HD44780). row/col 0-basiert; -1, wenn die Adresse
+   außerhalb der sichtbaren 20x4 liegt (oder im CGRAM). line = Cursor als
+   Unterstrich an (Display-Control C), blink = Blinkblock an (B); beide
+   unabhängig, der Cursor ist zu sehen, wenn eines davon gesetzt ist.
+   Seit 1.1. */
+typedef struct {
+    int row, col;
+    int line, blink;
+} psdnode_cursor_t;
+
 typedef struct {
     void *ctx;   /* Host-Kontext, wird jedem Rückruf mitgegeben */
 
@@ -126,10 +137,20 @@ typedef struct {
     int  (*i2c_write)(void *ctx, uint64_t t_ps, uint8_t byte);            /* 1 = ACK */
     uint8_t (*i2c_read)(void *ctx, uint64_t t_ps);
     void (*i2c_stop)(void *ctx, uint64_t t_ps);
+
+    /* Seit 1.1: Anzeige mit Cursor, bei jeder Änderung von Text oder
+       Cursor (Position, line, blink), geprüft je simulierter Millisekunde.
+       Ist er gesetzt, wird display nicht mehr gerufen. Darf NULL sein. */
+    void (*display_cursor)(void *ctx, uint64_t t_ps, const char *lines,
+                           const psdnode_cursor_t *cursor);
 } psdnode_callbacks_t;
 
 /* ---------------------------------------------------------- Konfiguration */
 
+/* Neue Felder kommen nur am Ende dazu (cb ist das letzte Feld der
+   Konfiguration, neue Rückrufe stehen am Ende von psdnode_callbacks_t).
+   Ein Host, der mit einer älteren psdnode.h übersetzt ist, trägt die
+   kleinere size ein; fehlende Felder gelten dann als 0/NULL. */
 typedef struct {
     uint32_t size;            /* = sizeof(psdnode_config_t), für spätere Erweiterung */
     const char *firmware;     /* ELF (Flash, .eeprom, .mmcu) */

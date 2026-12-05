@@ -129,12 +129,17 @@ static void cb_log(void *ctx, uint64_t t, psdnode_log_kind_t kind, const char *t
     }
 }
 
-static void cb_display(void *ctx, uint64_t t, const char *lines)
+/* PSD2_LCDDUMP: jede Aenderung von Anzeige oder Cursor, Format wie psdpanel */
+static void cb_display(void *ctx, uint64_t t, const char *lines, const psdnode_cursor_t *cur)
 {
     char buf[512], *p;
     (void)ctx;
     snprintf(buf, sizeof buf, "%s", lines);
-    fprintf(stderr, "psdpanel: LCD bei %.0f ms\n+--------------------+\n|", (t - off) / 1e9);
+    fprintf(stderr, "psdpanel: LCD bei %.0f ms", (t - off) / 1e9);
+    if ((cur->line || cur->blink) && cur->row >= 0) {
+        fprintf(stderr, ", Cursor Zeile %d Spalte %d", cur->row + 1, cur->col + 1);
+    }
+    fputs("\n+--------------------+\n|", stderr);
     for (p = buf; *p; p++) {
         if (*p == '\n') fputs("|\n|", stderr);
         else fputc(*p, stderr);
@@ -198,7 +203,7 @@ usage:
     cfg.cb.bus_out = cb_bus_out;
     cfg.cb.log = cb_log;
     cfg.cb.probe = cb_probe;
-    cfg.cb.display = getenv("PSD2_LCDDUMP") ? cb_display : NULL;
+    cfg.cb.display_cursor = getenv("PSD2_LCDDUMP") ? cb_display : NULL;
 
     if (strcmp(argv[optind + 2], "-") == 0) {
         /* allein: kein Bus, nur Bedienfeld und SD-Karte */

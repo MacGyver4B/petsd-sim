@@ -181,6 +181,29 @@ pub extern "C" fn psdpanel_obj_text(o: *mut PanelObj, buf: *mut c_char, len: usi
     b.len()
 }
 
+/// Cursor: Zeile und Spalte (0-basiert, -1 ausserhalb der Anzeige),
+/// line = Unterstrich (C), blink = Blinkblock (B) im Display-Control
+#[no_mangle]
+pub extern "C" fn psdpanel_obj_cursor(o: *mut PanelObj, row: *mut i32, col: *mut i32,
+                                      line: *mut i32, blink: *mut i32) {
+    let (mut r, mut c, mut l, mut b) = (-1, -1, 0, 0);
+    if let Some(o) = obj(o) {
+        let s = o.link.p.lock().unwrap();
+        if let Some((y, x)) = s.lcd.addr_pos() {
+            r = y as i32;
+            c = x as i32;
+        }
+        l = s.lcd.cur_line as i32;
+        b = s.lcd.cur_blink as i32;
+    }
+    unsafe {
+        if !row.is_null() { *row = r; }
+        if !col.is_null() { *col = c; }
+        if !line.is_null() { *line = l; }
+        if !blink.is_null() { *blink = b; }
+    }
+}
+
 /// ATtiny25-Register IO_IEC (Freigabe des IEC-Ports J4)
 #[no_mangle]
 pub extern "C" fn psdpanel_obj_io_iec(o: *mut PanelObj) -> u8 {
