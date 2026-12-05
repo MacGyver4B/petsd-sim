@@ -57,6 +57,17 @@ vgl() {     # name image drivetype modus
   echo "   $(grep -ao 'relay LOAD fertig[^\r]*\|relay SAVE [A-Za-z]*: [0-9]* Bytes in [0-9]* ms\|relay \(AR6\|Burst\) [0-9]*: [0-9]* Bytes[^,]*' b_$n.log | tr '\n' ';')" >> $OUT
 }
 
+dirt() {    # name image drivetype modus - "$" zweimal laden, je auf SD sichern
+  n=$1; adr=$(arm-none-eabi-nm "${FW%.bin}.elf" | awk '$3=="relay_force"{print "0x"$1}')
+  K='fori=1to2000:next\nload"$",9\nsave"d1",11\nload"$",9\nsave"d2",11\n'
+  PSD2_SET="$adr=$4" RELAY_END='relay CLOSE 0' RELAY_END_N=2 RELAY_TAIL=${RELAY_TAIL:-20} \
+    SDIMG=sd_ar.img $R $n 200000000 "$K" $2 $3 > /dev/null 2>&1
+  for f in D1 D2; do
+    mcopy -n -o -i sd_$n.img@@1M ::$f.P00 /dev/stdout 2>/dev/null | tail -c +27 > ${f}_$n.bin
+  done
+  echo "$(date +%H:%M) $n: D1 $(wc -c < D1_$n.bin) B, D2 $(wc -c < D2_$n.bin) B, $(cmp -s D1_$n.bin D2_$n.bin && echo gleich || echo VERSCHIEDEN) | $(grep -ao 'relay DIR[^\r]*' b_$n.log | tr '\n' ';')" >> $OUT
+}
+
 [ $# -eq 0 ] && set -- std1541 ar1541 ar1571 ar1581 absent
 for c in "$@"; do
   case $c in
@@ -69,6 +80,12 @@ for c in "$@"; do
     k1581b)  small k1581b k2.txt 1581 ;;
     std1581) run std1581 ar.d81 1581 sd.img 190000000 ;;
     bs1571)  K='fori=1to2000:next\nload"big2",9\nsave"@:chk",11\nload"big2",9\n'; RELAY_END='relay Burst' RELAY_END_N=2 run bs1571 ds.d71 1571 sd_ar.img 190000000 ;;  # Burst-LOAD (doppelseitig, AR6 im 1541-Modus geht nicht), nur LOAD
+    dir41)  dirt dir41 ar.d64 1541 0 ;;     # Verzeichnis aus dem Cache
+    dir41s) dirt dir41s ar.d64 1541 3 ;;    # Vergleich: Standard
+    dirmx)  dirt dirmx mix.d64 1541 0 ;;    # 11 Eintraege, gesperrt, nicht geschlossen
+    dirmxs) dirt dirmxs mix.d64 1541 3 ;;
+    dir71)  dirt dir71 ds.d71 1571 0 ;;
+    dir71s) dirt dir71s ds.d71 1571 3 ;;
     v71ds)  vgl v71ds ds.d71 1571 1 ;;
     v71f)   vgl v71f fresh.d71 1571 1 ;;   # frische doppelseitige Diskette, AR6
     v71fs)  vgl v71fs fresh.d71 1571 3 ;;  # dieselbe, Standard erzwungen
