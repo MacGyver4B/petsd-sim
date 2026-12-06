@@ -216,7 +216,9 @@ python3 psdpanel/tools/lcdcmp.py avr.log pico.log
 ```
 
 (`PSD_KEYS`: from ms, buttons, for ms. Both reach their status screen after
-about 6.3 s. `PSD_RTC_START` makes the clock reproducible.)
+about 6.3 s. `PSD_RTC_START` makes the clock reproducible; `PSD_RTC_OSF_MS=ms` reports
+the oscillator stop flag until then (`1e12` = a dead battery), `PSD_RTC_LOG=1`
+logs each read of that flag with its simulated time.)
 
 ## Bus captures for GTKWave (petSD+)
 

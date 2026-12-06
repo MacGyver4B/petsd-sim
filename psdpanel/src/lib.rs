@@ -512,6 +512,9 @@ impl I2cDev {
                 } else if r == 0x11 {
                     21     // 21 Grad
                 } else if r == 0x0f && s.rtc.sim_ms < s.rtc.osf_until {
+                    if std::env::var_os("PSD_RTC_LOG").is_some() {
+                        eprintln!("RTC {:.3} ms: Status gelesen (OSF)", s.rtc.sim_ms);
+                    }
                     s.rtc.regs[r] | 0x80
                 } else if r < 0x13 {
                     s.rtc.regs[r]
