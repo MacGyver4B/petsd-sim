@@ -2,7 +2,8 @@ name: sim - Windows build
 
 # Simulation fuer Windows ohne WSL: petsdsim.exe (petSD+, simavr-Fork),
 # psd2sim.exe (petSD2, picoem), dazu die petSD+-Firmware (AVR) und das
-# Startskript. xpet kommt aus VICE-LRE-SIMLINK ("simlink - Windows GTK3 build").
+# Startskript. xpet kommt aus VICE-LRE-SIMLINK, Branch all-in-one
+# ("VICE all-in-one - Windows GTK3 build").
 # Nur von Hand starten.
 on:
   workflow_dispatch:
@@ -37,7 +38,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: MacGyver4B/VICE-LRE-SIMLINK
-          ref: simlink
+          ref: all-in-one
           path: vice-simlink
           sparse-checkout: vice/src/simlink
 
@@ -138,7 +139,8 @@ jobs:
           petSD+ / petSD2 simulation for Windows (built by GitHub Actions)
 
           Needs: Python 3 for Windows, and xpet with simlink from
-          VICE-LRE-SIMLINK (workflow "simlink - Windows GTK3 build").
+          VICE-LRE-SIMLINK, branch all-in-one (workflow "VICE all-in-one -
+          Windows GTK3 build", artifact vice-gtk3-win64-all-in-one).
           Unpack the VICE zip from that build next to this file (the folder
           GTK3VICE-... with bin\xpet.exe is found automatically), or pass
           --xpet path\to\xpet.exe.

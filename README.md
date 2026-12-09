@@ -108,14 +108,15 @@ You need: Python 3, Rust (`rustup`), a C compiler, for the petSD+ the AVR
 toolchain (simavr is built from the bundled sources and needs the avr-libc
 headers), and for the PET the VICE
 fork **VICE-LRE-SIMLINK** (<https://github.com/MacGyver4B/VICE-LRE-SIMLINK>,
-branch `simlink`), which adds the `-ieeesimlink` bus. Clone it into this
+branch `all-in-one`, the fork's permanent working branch), which adds the
+`-ieeesimlink` bus. Clone it into this
 repository so the build finds `simlink.c` and `xpet`. The firmware sources
 (NODISKEMU-pico) are only needed to build your own firmware or `ximgtest`:
 
 ```
 git clone --recursive https://github.com/MacGyver4B/petsd-sim.git
 cd petsd-sim
-git clone -b simlink https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git vice-simlink
+git clone -b all-in-one https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git vice-simlink
 git clone -b petsd2-1.3 https://github.com/MacGyver4B/NODISKEMU-pico.git   # optional
 ```
 
@@ -162,7 +163,8 @@ No WSL needed. The GitHub workflow "sim - Windows build" (Actions tab of
 this repo, started by hand) builds `petsdsim.exe`, `psd2sim.exe` and the
 petSD+ firmware with MSYS2 and packs them with the launcher into the
 artifact `petsd-sim-windows`. xpet comes from the workflow "simlink -
-Windows GTK3 build" of VICE-LRE-SIMLINK (artifact `vice-gtk3-win64-simlink`):
+Windows GTK3 build" of VICE-LRE-SIMLINK, now named "VICE all-in-one -
+Windows GTK3 build" (artifact `vice-gtk3-win64-all-in-one`):
 unpack the VICE zip inside it next to `petsd-sim.py`; the folder
 `GTK3VICE-...` with `bin\xpet.exe` is found automatically (as is a folder
 `vice`), otherwise pass `--xpet`.

@@ -21,6 +21,11 @@
 # Bewertung wie run-dir60.sh: letzter Bildschirm aus xpet -screenlogfull,
 # "#end" und " 0 ok" = bestanden, BASIC-Fehler beendet xpet (-screenexit).
 #
+# Testregeln (docufolder testregeln/vice-testlaeufe.md): -seed 1. Den
+# Wobble, den -default einschaltet, braucht es hier nicht in zwei Laeufen:
+# er wirkt nur auf emulierte Laufwerke, der petSD+ haengt mit -drive8type 0
+# als Busgeraet am IEEE-Bus. VICE: Fork VICE-LRE-SIMLINK, Branch all-in-one.
+#
 # Umgebung: VICE, PETSDSIM, WORK, KEEP wie run-dir60.sh. Braucht mtools und
 # petcat/c1541 aus dem VICE-Build.
 
@@ -65,7 +70,7 @@ D=$!
 sleep 0.5
 XVFB=
 [ -z "$DISPLAY" ] && command -v xvfb-run >/dev/null && XVFB="xvfb-run -a"
-timeout 1200 $XVFB "$XPET" -default -directory "$VICE/data" +sound -model 8032 \
+timeout 1200 $XVFB "$XPET" -default -seed 1 -directory "$VICE/data" +sound -model 8032 \
     -drive8type 0 +busdevice8 -ieeesimlink $BUS -warp -limitcycles 60000000 \
     -screenlog screen.log -screenlogfull -screenexit \
     -keybuf 'fori=1to9000:next:dload"u1t",u11\nrun\n' > xpet.log 2>&1
