@@ -179,8 +179,9 @@ py petsd-sim.py --pico --sd card.img      petSD2 (firmware included)
 To build it yourself: MSYS2 shell UCRT64 with the packages listed in the
 workflow file, then the same `make CC=gcc` / `cargo build --release` steps.
 
-Both firmwares are prebuilt in `firmware/` (NODISKEMU-pico, branch
-`petsd2-1.3`; petSD+ at 5070df3). To build the petSD2 firmware yourself you need the Pico SDK;
+Both firmwares are prebuilt in `firmware/` (NODISKEMU-pico): petSD+ from
+branch `v1.3.2-patches` = NODISKEMU 1.3.2 (2b94c25), petSD2 from branch
+`petsd2-1.3`. To build the petSD2 firmware yourself you need the Pico SDK;
 in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
 -DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
 pico/build-emu/petsd2.bin`.
