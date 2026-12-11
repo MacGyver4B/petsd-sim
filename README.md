@@ -117,7 +117,7 @@ repository so the build finds `simlink.c` and `xpet`. The firmware sources
 git clone --recursive https://github.com/MacGyver4B/petsd-sim.git
 cd petsd-sim
 git clone -b all-in-one https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git vice-simlink
-git clone -b petsd2-1.3 https://github.com/MacGyver4B/NODISKEMU-pico.git   # optional
+git clone -b petsd2-1.3.2 https://github.com/MacGyver4B/NODISKEMU-pico.git   # optional
 ```
 
 (Cloned without `--recursive`? `git submodule update --init simavr`.)
@@ -181,7 +181,7 @@ workflow file, then the same `make CC=gcc` / `cargo build --release` steps.
 
 Both firmwares are prebuilt in `firmware/` (NODISKEMU-pico): petSD+ from
 branch `v1.3.2-patches` (NODISKEMU 1.3.2 plus the fixes for 1.3.3, 182bc81), petSD2 from branch
-`petsd2-1.3`. To build the petSD2 firmware yourself you need the Pico SDK;
+`petsd2-1.3.2` (dd6fd90, the default branch). To build the petSD2 firmware yourself you need the Pico SDK;
 in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
 -DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
 pico/build-emu/petsd2.bin`.
