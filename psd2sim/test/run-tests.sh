@@ -10,7 +10,9 @@ SIM=$(cd "$T/.." && pwd)
 P=$VICE/src
 $P/tools/petcat/petcat -w40 -l 0401 -o $T/psdtest.prg -- $T/psdtest.bas || exit 2
 cd "$WORK" && cp sd.img sdt.img && mcopy -o -i sdt.img@@1M t.d81 $T/psdtest.prg ::/ || exit 2
-$T/../run-xpet.sh tst 60000000 'load"psdtest*",11\nrun\n' sdt.img > /dev/null 2>&1
+# DIP40 (LCD, Uhr) zeigt erst ~6,3 s das Startbild; vorher kein Bus -> warten
+case "${PSD2ARGS:-}" in *dip40*) W='fori=1to4000:next\n' ;; *) W= ;; esac
+$T/../run-xpet.sh tst 60000000 "$W"'load"psdtest*",11\nrun\n' sdt.img > /dev/null 2>&1
 # das Protokoll heisst je nach Stand TESTLOG.SEQ (ab 1.3.2: Typ als Endung),
 # TESTLOG.S00 (x00) oder TESTLOG
 mtype -i sd_tst.img@@1M ::TESTLOG.SEQ > log.txt 2>/dev/null \
