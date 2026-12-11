@@ -23,7 +23,8 @@ check() {   # name image
   $VICE/src/c1541 -attach d_$n.img -read neu neu_$n.bin >/dev/null 2>&1
   l=$(cmp -s big2 chk_$n.bin && echo ok || echo FEHLER)
   s=$(cmp -s big2 neu_$n.bin && echo ok || echo FEHLER)
-  info=$(grep -o 'WACHHUND[^,]*\|relay 1581 SAVE: Block [0-9]* Byte.*\|relay AR6 [0-9]*: [0-9]* Bytes in [0-9]* ms ([0-9]* B/s)\|relay SAVE [A-Za-z0-9]*: [0-9]* Bytes in [0-9]* ms\|nicht moeglich[^,]*' b_$n.log | tr '\n' ';')
+  [ -n "${NOSAVE:-}" ] && s="- (kein SAVE im Testfall)"
+  info=$(grep -o 'WACHHUND[^,]*\|relay 1581 SAVE: Block [0-9]* Byte.*\|relay AR6 [0-9]*: [0-9]* Bytes in [0-9]* ms ([0-9]* B/s)\|relay Burst [0-9]*: [0-9]* Bytes in [0-9]* ms ([0-9]* B/s)\|relay SAVE [A-Za-z0-9]*: [0-9]* Bytes in [0-9]* ms\|nicht moeglich[^,]*' b_$n.log | tr '\n' ';')
   echo "$(date +%H:%M) $n: LOAD $l, SAVE $s | $info" >> $OUT
 }
 
@@ -91,11 +92,15 @@ for c in "$@"; do
     ar1541)  run ar1541 ar.d64 1541 sd_ar.img ;;
     ar1571)  run ar1571 ar.d64 1571 sd_ar.img ;;
     big1581) K=${K%load\"nix\",9\\n}'load"big2",9\n'; RELAY_END='relay AR6 1581' RELAY_END_N=2 run big1581 ar.d81 1581 sd_ar.img 190000000 ;;  # SAVE, danach LOAD von Spur 39 (schreibt den Cache zurueck), Ende nach dem 2. LOAD
-    ar1581)  run ar1581 ar.d81 1581 sd_ar.img 190000000 ;;  # AR6-SAVE ueber den 1581-Speichercode (ROM $9A4B)
+    ar1581)  K="$K"'load"big2",9\n'; RELAY_END='relay AR6 1581: [0-9]* Bytes' RELAY_END_N=2 run ar1581 ar.d81 1581 sd_ar.img 190000000 ;;  # AR6-SAVE ueber den 1581-Speichercode (ROM $9A4B); wie big1581 danach LOAD von Spur 39 (Spur-Cache zurueckschreiben), Ende nach dem 2. AR6-LOAD
     k1581a)  small k1581a k1.txt 1581 ;;
     k1581b)  small k1581b k2.txt 1581 ;;
     std1581) stdt std1581 ar.d81 1581 ;;
-    bs1571)  K='fori=1to2000:next\nload"big2",9\nsave"@:chk",11\nload"big2",9\n'; RELAY_END='relay Burst' RELAY_END_N=2 run bs1571 ds.d71 1571 sd_ar.img 190000000 ;;  # Burst-LOAD (doppelseitig, AR6 im 1541-Modus geht nicht), nur LOAD
+    bs1571)  # Burst-LOAD von doppelseitiger 1571, erzwungen (relay_force=2; von
+             # sich aus nimmt die Firmware dort inzwischen AR6), nur LOAD
+             adr=$(arm-none-eabi-nm "${FW%.bin}.elf" | awk '$3=="relay_force"{print "0x"$1}')
+             K="${K%%load*}"'load"big2",9\nsave"@:chk",11\nload"big2",9\n'
+             PSD2_SET="$adr=2" NOSAVE=1 RELAY_END='relay Burst 1571: [0-9]* Bytes' RELAY_END_N=2 run bs1571 ds.d71 1571 sd_ar.img 190000000 ;;
     dir41)  dirt dir41 ar.d64 1541 0 ;;     # Verzeichnis aus dem Cache
     dir41s) dirt dir41s ar.d64 1541 3 ;;    # Vergleich: Standard
     dirmx)  dirt dirmx mix.d64 1541 0 ;;    # 11 Eintraege, gesperrt, nicht geschlossen
