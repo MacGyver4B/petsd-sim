@@ -30,6 +30,16 @@ run() {     # name image drivetype sdimg [zyklen]
   check $1 $2
 }
 
+# Standardweg (ohne AR6): nach dem SAVE noch einmal BIG2 laden. Erst der
+# Spurwechsel laesst VICE (1541) bzw. die 1581 Verzeichnis und BAM ins Image
+# zurueckschreiben; ohne ihn lief der Test bis zum Wachhund, der VICE vor dem
+# Zurueckschreiben beendete ("neu" *prg, 0 Bloecke). Ende nach dem 2. LOAD
+# (letzter Block von BIG2: 244 Bytes).
+stdt() {    # name image drivetype
+  K="${K}"'load"big2",9\n' RELAY_END='relay Kanal 0: 244 Bytes (Ende)' RELAY_END_N=2 \
+    run $1 $2 $3 sd.img 400000000
+}
+
 # kleine Dateien (1 und 2 Bloecke) direkt vom PET auf die 1581 speichern;
 # Vergleich mit petcat (k1.txt/k2.txt im Arbeitsordner), Verzeichnis zeigen;
 # danach LOAD von Spur 39, damit die 1581 ihren Spur-Cache zurueckschreibt
@@ -71,14 +81,14 @@ dirt() {    # name image drivetype modus - "$" zweimal laden, je auf SD sichern
 [ $# -eq 0 ] && set -- std1541 ar1541 ar1571 ar1581 absent
 for c in "$@"; do
   case $c in
-    std1541) run std1541 ar.d64 1541 sd.img 190000000 ;;
+    std1541) stdt std1541 ar.d64 1541 ;;
     ar1541)  run ar1541 ar.d64 1541 sd_ar.img ;;
     ar1571)  run ar1571 ar.d64 1571 sd_ar.img ;;
     big1581) K=${K%load\"nix\",9\\n}'load"big2",9\n'; RELAY_END='relay AR6 1581' RELAY_END_N=2 run big1581 ar.d81 1581 sd_ar.img 190000000 ;;  # SAVE, danach LOAD von Spur 39 (schreibt den Cache zurueck), Ende nach dem 2. LOAD
     ar1581)  run ar1581 ar.d81 1581 sd_ar.img 190000000 ;;  # AR6-SAVE ueber den 1581-Speichercode (ROM $9A4B)
     k1581a)  small k1581a k1.txt 1581 ;;
     k1581b)  small k1581b k2.txt 1581 ;;
-    std1581) run std1581 ar.d81 1581 sd.img 190000000 ;;
+    std1581) stdt std1581 ar.d81 1581 ;;
     bs1571)  K='fori=1to2000:next\nload"big2",9\nsave"@:chk",11\nload"big2",9\n'; RELAY_END='relay Burst' RELAY_END_N=2 run bs1571 ds.d71 1571 sd_ar.img 190000000 ;;  # Burst-LOAD (doppelseitig, AR6 im 1541-Modus geht nicht), nur LOAD
     dir41)  dirt dir41 ar.d64 1541 0 ;;     # Verzeichnis aus dem Cache
     dir41s) dirt dir41s ar.d64 1541 3 ;;    # Vergleich: Standard
