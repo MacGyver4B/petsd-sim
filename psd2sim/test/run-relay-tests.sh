@@ -72,8 +72,12 @@ dirt() {    # name image drivetype modus - "$" zweimal laden, je auf SD sichern
   K='fori=1to2000:next\nload"$",9\nsave"d1",11\nload"$",9\nsave"d2",11\n'
   PSD2_SET="$adr=$4" RELAY_END='relay CLOSE 0' RELAY_END_N=2 RELAY_TAIL=${RELAY_TAIL:-20} \
     SDIMG=sd_ar.img $R $n 200000000 "$K" $2 $3 > /dev/null 2>&1
-  for f in D1 D2; do
-    mcopy -n -o -i sd_$n.img@@1M ::$f.P00 /dev/stdout 2>/dev/null | tail -c +27 > ${f}_$n.bin
+  for f in D1 D2; do   # mit x00 (aeltere Firmware) oder ohne (ab 1.3.2: PRG ohne x00)
+    if mcopy -n -o -i sd_$n.img@@1M ::$f.P00 /dev/null 2>/dev/null; then
+      mcopy -n -o -i sd_$n.img@@1M ::$f.P00 /dev/stdout 2>/dev/null | tail -c +27 > ${f}_$n.bin
+    else
+      mcopy -n -o -i sd_$n.img@@1M ::$f /dev/stdout 2>/dev/null > ${f}_$n.bin
+    fi
   done
   echo "$(date +%H:%M) $n: D1 $(wc -c < D1_$n.bin) B, D2 $(wc -c < D2_$n.bin) B, $(cmp -s D1_$n.bin D2_$n.bin && echo gleich || echo VERSCHIEDEN) | $(grep -ao 'relay DIR[^\r]*' b_$n.log | tr '\n' ';')" >> $OUT
 }
