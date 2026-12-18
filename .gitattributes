@@ -1,0 +1,7 @@
+# Zeilenenden: Standard LF, Windows-Dateien CRLF
+# (Übersicht: docufolder vice-busgeraete/zeilenenden.md)
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sln text eol=crlf
+*.vcxproj* text eol=crlf
