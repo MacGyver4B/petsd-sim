@@ -180,7 +180,7 @@ To build it yourself: MSYS2 shell UCRT64 with the packages listed in the
 workflow file, then the same `make CC=gcc` / `cargo build --release` steps.
 
 Both firmwares are prebuilt in `firmware/` (NODISKEMU-pico): petSD+ from
-branch `v1.3.2-patches` (NODISKEMU 1.3.2 plus the fixes for 1.3.3, 182bc81), petSD2 from branch
+branch `v1.3.2-patches` (NODISKEMU 1.3.2 plus the fixes for 1.3.3, dd58176), petSD2 from branch
 `petsd2-1.3.2` (dd6fd90, the default branch). To build the petSD2 firmware yourself you need the Pico SDK;
 in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
 -DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
@@ -202,6 +202,10 @@ Tests for the petSD+ simulator:
   B-A) on drive 0 and 1 of a single-drive device in three configurations;
   drive 1 without its own line in NODISKEMU.CFG must answer 74 (since the
   1.3.3 fixes), `-a` expects the old behaviour of 1.3.2.
+- `petsdsim/test/run-ifc.sh [-a] [firmware.elf]` – reset of the PET (IFC):
+  the error channel keeps its message after IFC (since AndyG's 1.3.3 fix),
+  `-a` expects the old 73. Input after the reset comes from a monitor
+  tracepoint (`keybuf`), because VICE drops the rest of `-keybuf` on reset.
 - `petsdsim/test/run-u1.sh [firmware.elf]` – a U1 block read followed at
   once by TALK (machine code, about 100 µs later), 200 times: the drive
   must not release the bus while it holds the new ATN cycle.
