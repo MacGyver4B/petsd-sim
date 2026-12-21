@@ -104,6 +104,12 @@ An image of a real card (`dd`, Win32 Disk Imager) works as well.
 
 ## Building
 
+Short way on Debian/Ubuntu (also for an empty cloud machine): `./setup-umgebung.sh`
+installs the packages, clones and builds VICE-LRE-SIMLINK (headless), the
+Pico SDK 2.1.1, psdpanel, psd2sim and petsdsim, and creates the test data in
+`/tmp/psd`. Each step is skipped when its result already exists; the script
+header lists the steps and variables. The manual way:
+
 You need: Python 3, Rust (`rustup`), a C compiler, for the petSD+ the AVR
 toolchain (simavr is built from the bundled sources and needs the avr-libc
 headers), and for the PET the VICE
@@ -181,7 +187,7 @@ workflow file, then the same `make CC=gcc` / `cargo build --release` steps.
 
 Both firmwares are prebuilt in `firmware/` (NODISKEMU-pico): petSD+ from
 branch `v1.3.2-patches` (NODISKEMU 1.3.2 plus the fixes for 1.3.3, dae7764), petSD2 from branch
-`petsd2-1.3.2` (dd6fd90, the default branch). To build the petSD2 firmware yourself you need the Pico SDK;
+`petsd2-1.3.2` (a056762, the default branch). To build the petSD2 firmware yourself you need the Pico SDK;
 in NODISKEMU-pico: `cmake -S pico -B pico/build-emu -DPSD2_EMU=1
 -DPICO_BOARD=petsd2_dip40 && make -C pico/build-emu`, then `--pico
 pico/build-emu/petsd2.bin`.
