@@ -14,7 +14,8 @@
 # Umgebung (alles optional):
 #   NDE=...          NODISKEMU-pico (Vorgabe: ./NODISKEMU-pico, sonst geklont)
 #   NDE_ZWEIG=...    Zweig beim Klonen (Vorgabe petsd2-1.3.2)
-#   VICE_ZWEIG=...   Zweig von VICE-LRE-SIMLINK (Vorgabe all-in-one)
+#   VICE_ZWEIG=...   Zweig von VICE-LRE-SIMLINK (Vorgabe all-in-one); ein
+#                    neuer Lauf holt ihn neu und baut inkrementell nach
 #   PICO_SDK_PATH    Pico-SDK (Vorgabe ../pico-sdk neben petsd-sim)
 #   PICO_SDK_TAG     SDK-Version (Vorgabe 2.1.1, damit ist NODISKEMU-pico getestet)
 #   DOCU=...         docufolder (Vorgabe ../docufolder), fuer das AR6-Modul
@@ -63,12 +64,25 @@ pakete() {
 
 vice() {
     schritt "VICE-LRE-SIMLINK ($VICE_ZWEIG), headless"
-    [ -d "$VICE_DIR" ] || git clone -q -b "$VICE_ZWEIG" \
-        https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git "$VICE_DIR"
-    V=$VICE_DIR/vice
-    if [ -x "$V/src/xpet" ] && [ -f "$V/src/simlink/libsimlink.a" ]; then
-        echo "schon gebaut: $V/src/xpet"; return
+    if [ ! -d "$VICE_DIR" ]; then
+        git clone -q -b "$VICE_ZWEIG" \
+            https://github.com/MacGyver4B/VICE-LRE-SIMLINK.git "$VICE_DIR"
+    else
+        # all-in-one wird bei jedem VICE-Update neu zusammengebaut (kein
+        # Vorspulen moeglich). Lokal liegt dort nie eigene Arbeit; bei
+        # Aenderungen im Klon trotzdem nicht ueberschreiben, sondern anhalten.
+        git -C "$VICE_DIR" fetch -q origin "$VICE_ZWEIG"
+        alt=$(git -C "$VICE_DIR" rev-parse --short HEAD)
+        neu=$(git -C "$VICE_DIR" rev-parse --short FETCH_HEAD)
+        if [ "$alt" != "$neu" ]; then
+            if [ -n "$(git -C "$VICE_DIR" status --porcelain --untracked-files=no)" ]; then
+                echo "VICE-Klon hat lokale Aenderungen - nicht aktualisiert ($alt, neu waere $neu)"; exit 1
+            fi
+            git -C "$VICE_DIR" reset -q --hard FETCH_HEAD
+            echo "VICE aktualisiert: $alt -> $neu"
+        fi
     fi
+    V=$VICE_DIR/vice
     cd "$V"
     [ -x configure ] || ./autogen.sh > /dev/null
     # Im Quellbaum bauen: env.sh erwartet $VICE/src/xpet. autogen.sh legt
